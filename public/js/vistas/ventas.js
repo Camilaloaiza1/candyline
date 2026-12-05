@@ -14,7 +14,7 @@
  */
 import { esc, m, fFecha, cab, vacio, tabla, faseBadge, toast, modal, cerrarModal, confirmar, imprimir, copiar, cargando, opciones, datosForm, tabs, cap, salida } from '../util.js';
 import { api, mostrarError, htmlError } from '../api.js';
-import { pasosPedido, siguientePaso } from '../flujo.js';
+import { pasosPedido, siguientePaso, faseDeEnlace } from '../flujo.js';
 import { nuevoRegistro } from './maestros.js';
 
 const NEGOCIO = { nombre: 'Candy Line', direccion: 'Barrio Aranjuez, Medellín' };
@@ -159,7 +159,7 @@ export async function vNuevoPedido(main, { ir, tiene }) {
 export async function vPedidos(main, ctx) {
   const id = ctx.ruta.match(/^\/pedidos\/(\d+)$/)?.[1];
   if (id) return vDetallePedido(main, ctx, +id);
-  const f = { fase: 'CURSO', q: '' };
+  const f = { fase: faseDeEnlace(ctx.query ?? ''), q: '' };
   main.innerHTML = `${cab('Pedidos', 'Sigue cada pedido por sus fases. Toca uno para ver el detalle.', '<a class="btn" href="#/pedidos/nuevo">＋ Nuevo pedido</a>')}
   <form class="toolbar" id="f-ped">
     <input type="search" name="q" class="search" placeholder="Buscar por código, cliente o domiciliario…" aria-label="Buscar pedidos">

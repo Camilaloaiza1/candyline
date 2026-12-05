@@ -64,6 +64,7 @@ Oracle FREE  C##CANDYLINE
 | 1.2 | Datos maestros: categorías, unidades, métodos de pago, zonas, proveedores, clientes y productos (crear, editar, desactivar, reactivar) | 🔨 Lista (92 tests) |
 | 1.3 | Seguridad: usuarios (clave bcrypt), roles, perfiles y permisos, menú | 🔨 Lista (106 tests); `sql/03` aplicado en `C##CANDYLINE` (2026-12-04) |
 | 1.4 | Repaso de usabilidad: bandeja del día, siguiente paso del pedido, cliente nuevo en el pedido, sin jerga | 🔨 Lista (114 tests), solo frontend |
+| 1.5 | Cierre de interfaz: filtro de fase desde la bandeja y último precio por proveedor | 🔨 Lista (116 tests), solo frontend y lecturas |
 
 ## Bitácora de iteraciones
 
@@ -259,5 +260,47 @@ Suite final: **106 tests** = 69 unitarios (61 + 8: claves y definiciones de segu
 
 #### Tests
 Suite final: **114 tests** = 77 unitarios (69 + 8 de [tests/unit/flujo.test.js](tests/unit/flujo.test.js): bandeja, pasos, siguiente paso incluido el caso -20019, encabezados) + 37 de integración (sin cambios).
+
+---
+
+### Iteración 1.5 — Cierre de interfaz: filtro desde la bandeja y precio por proveedor
+
+| | |
+|---|---|
+| **Fecha** | 2026-12-04 |
+| **Estado** | 🔨 Lista: 116 tests en verde. Sin cambios en la base (solo lecturas nuevas de `OV_PRODUCTOS`). Pendiente: recorrido visual. |
+| **Objetivo** | Cerrar los ⏳ de interfaz que quedaban: *Filtro de fase al entrar desde la bandeja* (1.4) y *Precio de referencia por proveedor* (1.2). |
+
+#### Qué se hizo
+- **Filtro de fase por enlace**:
+  - [app.js](public/js/app.js) entrega a la vista lo que va después de `?` en el hash (`ctx.query`).
+  - `faseDeEnlace` en [flujo.js](public/js/flujo.js) valida la fase: un valor desconocido vuelve a "en curso".
+  - La bandeja de Inicio enlaza a `#/pedidos?fase=PEDIDO` y `#/pedidos?fase=EMPACADO`, y la lista de Pedidos abre con ese filtro.
+- **Último precio pagado a cada proveedor**:
+  - `OV_PRODUCTOS` arma `precios_proveedor` con `JSON_ARRAYAGG` sobre la colección `t_proveedor_producto` ([src/maestros.js](src/maestros.js)).
+  - La ruta genérica entrega como arreglo las columnas declaradas en `def.json` ([src/rutas/maestros.js](src/rutas/maestros.js)).
+  - La lista de Productos lo muestra por proveedor, y el formulario lo muestra junto a cada casilla ("último $X" / "sin compras aún"), solo lectura.
+
+#### Decisiones tomadas (con el usuario)
+- **Alcance: solo interfaz** (Camila Loaiza). Reglas en la base, despliegue y limpieza siguen diferidos.
+- **El precio de referencia solo se muestra** (Camila Loaiza). `TRG_DETALLES_COMPRA_AI` ya lo actualiza en cada compra con el precio pagado, así que editarlo a mano duraría hasta la siguiente compra.
+
+#### ⏳ Diferido — NO perder
+- ~~⏳ Filtro de fase al entrar desde la bandeja (1.4)~~ → hecho en esta iteración.
+- ~~⏳ Precio de referencia por proveedor (1.2)~~ → resuelto como **solo lectura**: no se edita porque lo escribe la compra.
+- Siguen abiertos (ver 1.1–1.4):
+  - recorrido visual
+  - reglas en la base: EFECTIVO, no quedarse sin acceso, políticas de clave
+  - despliegue y sesiones persistentes
+  - esquema viejo `C##CANDYLINE_PRUEBA` y líneas residuales del log
+  - escrituras por INSTEAD OF
+
+#### Verificación end-to-end
+- App de prueba reiniciada:
+  - `GET /api/maestros/productos` trae `precios_proveedor`: con precio donde hubo compras y `null` donde no.
+  - La definición de productos expone `precios`.
+
+#### Tests
+Suite final: **116 tests** = 78 unitarios (77 + 1: `faseDeEnlace`) + 38 de integración (37 + 1: el precio aparece tras una compra y es `null` antes).
 
 ---

@@ -10,6 +10,7 @@
  *  - '/errores' (Configuración → Mensajes de error) abre la pantalla Excepciones en la
  *    pestaña Catálogo.
  *  - Las rutas internas que no son del menú (p. ej. '/pedidos/5') se resuelven por prefijo.
+ *    Lo que va después de '?' en el hash llega a la vista como ctx.query (p. ej. ?fase=PEDIDO).
  *  - Una vista con trabajo sin guardar pone salida.guardia (util.js); el router pregunta antes
  *    de salir (cambio de pantalla, Salir o cerrar la pestaña).
  */
@@ -132,7 +133,8 @@ async function pintarVista() {
     return;
   }
   try {
-    await VISTAS[base](main, { ruta, sesion: S.sesion, tiene: p => S.sesion.permisos.includes(p), ir: r => { location.hash = '#' + r; } });
+    const query = location.hash.includes('?') ? location.hash.slice(location.hash.indexOf('?')) : '';
+    await VISTAS[base](main, { ruta, query, sesion: S.sesion, tiene: p => S.sesion.permisos.includes(p), ir: r => { location.hash = '#' + r; } });
   } catch (e) {
     if (e?.estado === 401) return;
     main.innerHTML = cab('No se pudo cargar', '') + `<div class="aviso">${htmlError(e)}</div>`;

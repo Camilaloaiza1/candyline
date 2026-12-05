@@ -9,7 +9,8 @@
  * Notas: "quitar" = desactivar (ACTIVO = 0), nunca se borra. Los inactivos se ocultan salvo que
  *   se marque "Ver inactivos". En los select solo se ofrecen opciones activas (más la actual).
  *   La definición manda: soloEditar (sin "Nuevo": menú), sinActivo (sin desactivar: roles),
- *   soloAlCrear (campo bloqueado al editar: nombre del perfil), agrupar (permisos por módulo).
+ *   soloAlCrear (campo bloqueado al editar: nombre del perfil), agrupar (permisos por módulo),
+ *   precios (1.5: último precio pagado a cada proveedor junto a su casilla, solo lectura).
  *   `preparar(lista)` reordena antes de pintar (árbol del menú).
  *   nuevoRegistro(nombre, despues) abre el alta desde otra pantalla (1.4: cliente nuevo
  *   sin salir de Nuevo pedido).
@@ -38,7 +39,7 @@ async function cargarOpciones(def) {
   return Object.fromEntries(fuentes.map((f, i) => [f, listas[i]]));
 }
 
-function campoHTML(c, valor, opciones, edicion) {
+function campoHTML(c, valor, opciones, edicion, registro) {
   const req = c.requerido ? ' required' : '';
   const lab = `<label for="mf-${c.nombre}">${esc(c.etiqueta)}${c.requerido ? ' <i>*</i>' : ''}</label>`;
   const v = valor ?? '';
@@ -70,9 +71,14 @@ function campoHTML(c, valor, opciones, edicion) {
   if (c.tipo === 'refs') {
     const marcados = new Set(String(v).split(',').filter(Boolean));
     const lista = opciones[c.fuente] || [];
+    // c.precios (1.5): último precio pagado por relación, solo lectura (lo actualiza cada compra).
+    const precios = new Map((c.precios ? registro?.[c.precios] || [] : []).map(x => [String(x.id), x.precio]));
+    const precio = o => (!c.precios || !precios.has(String(o.id)) ? ''
+      : ` <small class="muted">${precios.get(String(o.id)) === null ? 'sin compras aún' : `último ${m(precios.get(String(o.id)))}`}</small>`);
     return `<fieldset class="field full refs"><legend>${esc(c.etiqueta)}</legend>
-      ${lista.length ? lista.map(o => `<label class="check"><input type="checkbox" name="${c.nombre}" value="${o.id}"${marcados.has(String(o.id)) ? ' checked' : ''}> ${esc(o.nombre)}</label>`).join('')
-        : '<small>No hay registros activos para elegir.</small>'}</fieldset>`;
+      ${lista.length ? lista.map(o => `<label class="check"><input type="checkbox" name="${c.nombre}" value="${o.id}"${marcados.has(String(o.id)) ? ' checked' : ''}> ${esc(o.nombre)}${precio(o)}</label>`).join('')
+        : '<small>No hay registros activos para elegir.</small>'}
+      ${c.precios ? '<small>El precio de cada proveedor es el de la última compra; se actualiza solo al registrar compras.</small>' : ''}</fieldset>`;
   }
   const tipo = c.tipo === 'correo' ? 'email' : c.tipo === 'numero' || c.tipo === 'entero' ? 'number' : 'text';
   const extra = tipo === 'number' ? ` min="${c.min ?? ''}" step="${c.tipo === 'entero' ? 1 : 'any'}" inputmode="${c.tipo === 'entero' ? 'numeric' : 'decimal'}"`
@@ -90,7 +96,7 @@ const conPermisos = def => def.campos.some(c => c.agrupar);
 function abrirFormulario(nombre, def, opciones, registro, despues) {
   const titulo = registro ? `Editar ${def.singular}` : `Nuevo ${def.singular}`;
   const body = modal(titulo, `<form class="form" id="f-maestro" novalidate>
-    ${def.campos.map(c => campoHTML(c, registro?.[c.nombre], opciones, !!registro)).join('')}
+    ${def.campos.map(c => campoHTML(c, registro?.[c.nombre], opciones, !!registro, registro)).join('')}
     ${nombre === 'productos' && !registro ? '<p class="ayuda full">El producto nace con existencia 0. Para cargar unidades registre una compra o un ajuste.</p>' : ''}
     <p class="error full" id="mf-err" role="alert"></p>
     <div class="modal-actions"><button type="button" class="btn ghost" data-a="cerrar">Cancelar</button>

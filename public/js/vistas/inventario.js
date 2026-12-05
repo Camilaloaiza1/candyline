@@ -44,8 +44,8 @@ export async function vInicio(main, { sesion, tiene }) {
   if (vende) {
     const b = clasificarBandeja(enCurso);
     trabajo = `<div class="bandeja">
-      ${columnaBandeja('por empacar', 'Pedidos recién tomados. Alístalos y márcalos empacados.', b.porEmpacar, 'limon', '#/pedidos', lineaPedido())}
-      ${columnaBandeja('por entregar', 'Empacados que esperan al domiciliario.', b.porEntregar, 'lila', entrega ? '#/entregas' : '#/pedidos',
+      ${columnaBandeja('por empacar', 'Pedidos recién tomados. Alístalos y márcalos empacados.', b.porEmpacar, 'limon', '#/pedidos?fase=PEDIDO', lineaPedido())}
+      ${columnaBandeja('por entregar', 'Empacados que esperan al domiciliario.', b.porEntregar, 'lila', entrega ? '#/entregas' : '#/pedidos?fase=EMPACADO',
         lineaPedido(p => (p.domiciliario ? ` · lo lleva ${esc(p.domiciliario)}` : ' · <b>sin domiciliario</b>')))}
       ${columnaBandeja('por cobrar o cerrar', 'Con saldo pendiente, o ya pagados pero sin marcar como pagados.', b.porCobrar, 'chicle', '#/pagos',
         lineaPedido(p => (p.saldo > 0 ? ` · debe ${m(p.saldo)}` : ' · listo para marcar pagado')))}
@@ -85,7 +85,9 @@ export const vProductos = vista('productos', {
     { l: 'Venta', n: 1, v: p => m(p.precio_venta) },
     { l: 'Ganancia', n: 1, v: p => `${m(p.ganancia)}<br><span class="muted">compra ${m(p.precio_compra)}</span>` },
     { l: 'Existencia', n: 1, v: p => stockBadge(p.estado, `${p.existencia_actual} ${p.abreviatura || ''}`) },
-    { l: 'Proveedores', v: p => esc(p.proveedores_texto || '—') },
+    // Último precio pagado a cada proveedor (1.5): ayuda a decidir a quién comprarle.
+    { l: 'Proveedores', v: p => (p.precios_proveedor?.length ? p.precios_proveedor.map(x =>
+      `${esc(x.nombre)} <span class="muted">${x.precio === null ? 'sin compras' : m(x.precio)}</span>`).join('<br>') : '<span class="muted">—</span>') },
   ],
 });
 

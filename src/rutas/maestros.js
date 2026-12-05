@@ -75,7 +75,10 @@ export function rutasMaestros(api, { gestor }) {
   api.get('/maestros/:nombre', enSesion(gestor, async (con, req) => {
     const def = definicion(req);
     await verificarPermiso(con, def.permiso);
-    return filas(con, def.sqlLista);
+    const lista = await filas(con, def.sqlLista);
+    // Columnas que la vista arma como JSON (def.json) se entregan ya como arreglo ([] si no hay).
+    for (const k of def.json ?? []) for (const r of lista) r[k] = r[k] ? JSON.parse(r[k]) : [];
+    return lista;
   }));
 
   api.post('/maestros/:nombre', enSesion(gestor, async (con, req) => {

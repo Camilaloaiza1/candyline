@@ -112,6 +112,23 @@ test('producto: nace con existencia 0, sincroniza proveedores y no deja editar l
   assert.equal(p.proveedores, null);
 });
 
+test('producto: muestra el último precio pagado a cada proveedor (lo pone la compra, no se edita)', async () => {
+  const cat = (await admin.get('/api/maestros/categorias')).datos.find(c => c.activo === 1);
+  const uni = (await admin.get('/api/maestros/unidades')).datos.find(u => u.activo === 1);
+  const [prov] = (await admin.get('/api/catalogos/proveedores')).datos;
+  const r = await admin.post('/api/maestros/productos', {
+    codigo: `PR-${sufijo}`, nombre: 'Producto con precio', categoria_id: cat.id, unidad_medida_id: uni.id,
+    precio_compra: 1000, precio_venta: 1500, existencia_minima: 0, proveedores: [prov.id],
+  });
+  assert.equal(r.estado, 201, JSON.stringify(r.datos));
+  const buscar = async () => (await admin.get('/api/maestros/productos')).datos.find(p => p.id === r.datos.id);
+
+  assert.deepEqual((await buscar()).precios_proveedor, [{ id: prov.id, nombre: prov.nombre, precio: null }], 'sin compras aún no hay precio');
+  const c = await admin.post('/api/compras', { proveedor_id: prov.id, lineas: [{ producto_id: r.datos.id, cantidad: 3, precio_unitario: 1234 }] });
+  assert.equal(c.estado, 201, JSON.stringify(c.datos));
+  assert.deepEqual((await buscar()).precios_proveedor, [{ id: prov.id, nombre: prov.nombre, precio: 1234 }]);
+});
+
 test('una referencia que no existe → 422 con el mensaje de llave foránea de ERRORES', async () => {
   const uni = (await admin.get('/api/maestros/unidades')).datos[0];
   const r = await admin.post('/api/maestros/productos', {

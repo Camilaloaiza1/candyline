@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clasificarBandeja, pasosPedido, siguientePaso, etiquetaColumna } from '../../public/js/flujo.js';
+import { clasificarBandeja, pasosPedido, siguientePaso, etiquetaColumna, faseDeEnlace } from '../../public/js/flujo.js';
 
 const p = (id, fase, tipo_entrega = 'DOMICILIO', saldo = 0, fecha = `2026-12-0${id}T10:00:00Z`) =>
   ({ pedido_id: id, codigo: `CL-${id}`, fase, tipo_entrega, saldo, fecha_pedido: fecha });
@@ -61,4 +61,12 @@ test('encabezados de reporte legibles, con respaldo para columnas nuevas', () =>
   assert.equal(etiquetaColumna('tipo_entrega'), 'Entrega');
   assert.equal(etiquetaColumna('valor_a_pagar'), 'A pagar al domiciliario');
   assert.equal(etiquetaColumna('columna_que_no_existe'), 'Columna que no existe');
+});
+
+test('fase inicial de la lista de pedidos: la del enlace si es válida; si no, "en curso"', () => {
+  assert.equal(faseDeEnlace('?fase=PEDIDO'), 'PEDIDO');
+  assert.equal(faseDeEnlace('?fase=pedido'), 'PEDIDO');
+  assert.equal(faseDeEnlace('?fase='), '');
+  assert.equal(faseDeEnlace(''), 'CURSO');
+  assert.equal(faseDeEnlace('?fase=CUALQUIERA'), 'CURSO');
 });

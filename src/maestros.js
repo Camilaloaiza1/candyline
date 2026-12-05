@@ -88,7 +88,7 @@ export const MAESTROS = {
       { nombre: 'precio_compra', etiqueta: 'Precio de compra', tipo: 'numero', min: 0, requerido: true, dinero: true },
       { nombre: 'precio_venta', etiqueta: 'Precio de venta', tipo: 'numero', min: 0, requerido: true, dinero: true },
       { nombre: 'existencia_minima', etiqueta: 'Existencia mínima', tipo: 'entero', min: 0, requerido: true },
-      { nombre: 'proveedores', etiqueta: 'Proveedores', tipo: 'refs', fuente: '/catalogos/proveedores',
+      { nombre: 'proveedores', etiqueta: 'Proveedores', tipo: 'refs', fuente: '/catalogos/proveedores', precios: 'precios_proveedor',
         relacion: { tabla: 'productos_proveedores', fk: 'producto_id', ref: 'proveedor_id' } }],
     restricciones: { PRODUCTOS_UK1: 'codigo' },
     sqlLista: `SELECT p.id, p.codigo, p.nombre, p.descripcion,
@@ -99,8 +99,14 @@ export const MAESTROS = {
                       (SELECT LISTAGG(pp.proveedor.nombre, ', ') WITHIN GROUP (ORDER BY pp.proveedor.nombre)
                          FROM TABLE(p.proveedores) pp) AS proveedores_texto,
                       (SELECT LISTAGG(pp.proveedor.id, ',') WITHIN GROUP (ORDER BY pp.proveedor.id)
-                         FROM TABLE(p.proveedores) pp) AS proveedores
+                         FROM TABLE(p.proveedores) pp) AS proveedores,
+                      (SELECT JSON_ARRAYAGG(JSON_OBJECT('id' VALUE pp.proveedor.id, 'nombre' VALUE pp.proveedor.nombre,
+                                                        'precio' VALUE pp.precio_referencia NULL ON NULL)
+                                            ORDER BY pp.proveedor.nombre RETURNING VARCHAR2(4000))
+                         FROM TABLE(p.proveedores) pp) AS precios_proveedor
                  FROM ov_productos p ORDER BY p.activo DESC, p.nombre`,
+    // Último precio pagado a cada proveedor: lo escribe la compra (TRG_DETALLES_COMPRA_AI), aquí solo se lee.
+    json: ['precios_proveedor'],
   },
 
   /* ---- Seguridad (iteración 1.3). Los usuarios NO están aquí: van por PKG_USUARIOS. ---- */
