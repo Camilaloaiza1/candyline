@@ -1,0 +1,24 @@
+{
+  "name": "candyline-web",
+  "version": "1.1.0",
+  "description": "Candy Line — aplicación web (Node + Express) sobre la base Oracle C##CANDYLINE",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/servidor.js",
+    "start:prueba": "node src/servidor.js --prueba",
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "test:integracion": "node --test --test-concurrency=1 \"tests/integracion/*.test.js\"",
+    "bd:prueba:crear": "node scripts/bd-prueba.js crear",
+    "bd:prueba:borrar": "node scripts/bd-prueba.js borrar"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
+    "oracledb": "^26.1.0"
+  }
+}

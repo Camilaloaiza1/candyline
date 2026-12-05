@@ -1,0 +1,11 @@
+# Bloque mínimo equipo TI AYNN-OROEXPRESS
+.claude/settings.local.json
+CLAUDE.local.md
+.env
+
+# Node
+node_modules/
+dist/
+
+# Estado del esquema de prueba (lo crea scripts/bd-prueba.js)
+.bd-prueba-estado.json

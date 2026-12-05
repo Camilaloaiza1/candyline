@@ -1,0 +1,74 @@
+/*
+ * extra.css — Estilos nuevos de la iteración 1.1, sobre styles.css del prototipo (que no se toca).
+ * Qué agrega: menú en árbol desde la base, fases reales (PEDIDO…CANCELADO), aviso de error
+ * con código ORA, paginación, bloques de SQL, comparación de JSON (auditoría), pila de
+ * llamadas, pestañas de trazabilidad y la pantalla "Pendiente (diferido)".
+ * Usa los mismos tokens de color de styles.css (--mora, --chicle, --menta, --limon…).
+ */
+
+/* ---------- Menú en árbol ---------- */
+.menu-grupo{margin-top:6px}
+.menu-grupo>.menu-btn{cursor:default;color:#BFA9D0;font-size:12.5px;text-transform:uppercase;letter-spacing:.08em;padding:12px 12px 4px}
+.menu-grupo>.menu-btn:hover{background:none;color:#BFA9D0}
+.menu-hijos{display:flex;flex-direction:column;gap:2px;margin-left:20px;padding-left:12px;border-left:1px solid #4a2d5c}
+.menu-hijos .menu-btn{padding:7px 10px;font-size:14.5px}
+@media (max-width:900px){
+  .menu-grupo{margin:0;display:flex}
+  .menu-grupo>.menu-btn{display:none}
+  .menu-hijos{flex-direction:row;margin:0;padding:0;border:0}
+  .menu-hijos .menu-btn span{display:inline}
+}
+
+/* ---------- Fases reales de la base ---------- */
+.f-pedido{background:#FFF1B8;color:#6B4F00}
+.f-pagado{background:#E3DBFF;color:#3E2A8C}
+
+/* ---------- Errores con código ORA ---------- */
+#toast.err{background:#7E1336;box-shadow:4px 4px 0 var(--limon)}
+.ora{font-family:var(--mono);font-size:12.5px;background:#FFE1EC;color:#9E1747;padding:1px 7px;border-radius:6px;margin-right:6px;white-space:nowrap}
+.aviso{display:flex;gap:10px;align-items:flex-start;background:#FFF5FA;border:1px solid #f6c3d9;border-radius:14px;padding:12px 14px;margin:10px 0;color:var(--mora-2);font-size:14px}
+.aviso.info{background:#F2FBF8;border-color:#c9eee0}
+
+/* ---------- Varios ---------- */
+.paginacion{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:14px;color:var(--gris)}
+.mono{font-family:var(--mono);font-size:13px}
+.muted{color:var(--gris)}
+.cargando{padding:40px 0;text-align:center;color:var(--gris);font-family:var(--mano);font-size:24px}
+.fila-click{cursor:pointer}
+.fila-click:hover td{background:#FFF8FC}
+.acciones-fase{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+.tres{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media (max-width:900px){.tres{grid-template-columns:1fr}}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip.btn-chip{border:1.5px solid var(--linea);cursor:pointer;background:#fff}
+.chip.btn-chip b{font-family:var(--mono);margin-left:4px}
+.chip.btn-chip.on{background:var(--mora);color:#fff;border-color:var(--mora)}
+.modal.lg{width:min(980px,100%)}
+
+/* ---------- SQL y resultados (Capa de objetos) ---------- */
+.sql{font-family:var(--mono);font-size:12.5px;line-height:1.55;background:var(--mora);color:#F4EAFB;border-radius:14px;padding:14px 16px;overflow-x:auto;white-space:pre;margin:10px 0 12px}
+.sql .kw{color:var(--limon)}
+.consulta h2{display:flex;gap:10px;align-items:baseline}
+.consulta h2 .num{font-family:var(--display);font-weight:400;color:var(--chicle);font-size:22px}
+.resultado-ok{font-family:var(--mono);font-size:30px;font-weight:600;color:#11624A}
+
+/* ---------- Auditoría: antes / después ---------- */
+.diff{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:700px){.diff{grid-template-columns:1fr}}
+.diff h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--gris);margin-bottom:6px}
+.diff dl{background:#fff;border:1px solid var(--linea);border-radius:14px;padding:8px 0;font-family:var(--mono);font-size:12.5px}
+.diff dl div{display:grid;grid-template-columns:minmax(110px,40%) 1fr;gap:8px;padding:3px 12px}
+.diff dt{color:var(--gris)}
+.diff dd{word-break:break-word}
+.diff .cambio{background:#FFF1B8}
+.diff .cambio dt{color:#6B4F00;font-weight:600}
+.log-plano{font-family:var(--mono);font-size:12px;background:#FCFAFE;border:1px dashed var(--linea);border-radius:14px;padding:10px 12px;max-height:280px;overflow:auto;white-space:pre;line-height:1.6}
+
+/* ---------- Pila de llamadas ---------- */
+.pila{font-family:var(--mono);font-size:12px;background:#FCFAFE;border:1px solid var(--linea);border-radius:12px;padding:12px;white-space:pre;overflow-x:auto;max-height:320px}
+
+/* ---------- Pendiente (diferido) ---------- */
+.diferido{max-width:560px;margin:8vh auto;text-align:center}
+.diferido .vacio b{font-size:34px}
+a.menu-btn{text-decoration:none}
+.cab-acc a.btn,.botones a.btn{text-decoration:none}
