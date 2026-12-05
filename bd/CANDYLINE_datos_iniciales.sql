@@ -251,6 +251,12 @@ MERGE INTO errores e USING (SELECT -20105 codigo FROM dual) x ON (e.codigo = x.c
 MERGE INTO errores e USING (SELECT -20106 codigo FROM dual) x ON (e.codigo = x.codigo)
   WHEN NOT MATCHED THEN INSERT (codigo, nombre, tipo, modulo, descripcion)
   VALUES (-20106, 'DATO_USUARIO_INVALIDO', 'NEGOCIO', 'Seguridad', 'Dato de usuario no válido: {1}');
+MERGE INTO errores e USING (SELECT -20107 codigo FROM dual) x ON (e.codigo = x.codigo)
+  WHEN NOT MATCHED THEN INSERT (codigo, nombre, tipo, modulo, descripcion)
+  VALUES (-20107, 'SIN_ACCESO_ADMINISTRACION', 'NEGOCIO', 'Seguridad', 'No se puede: {1}. Siempre debe quedar alguien que pueda entrar a Administración');
+MERGE INTO errores e USING (SELECT -20108 codigo FROM dual) x ON (e.codigo = x.codigo)
+  WHEN NOT MATCHED THEN INSERT (codigo, nombre, tipo, modulo, descripcion)
+  VALUES (-20108, 'EFECTIVO_REQUERIDO', 'NEGOCIO', 'Pedidos', 'El método de pago EFECTIVO no se puede desactivar, renombrar ni borrar: lo usan las entregas a domicilio');
 MERGE INTO errores e USING (SELECT -1 codigo FROM dual) x ON (e.codigo = x.codigo)
   WHEN NOT MATCHED THEN INSERT (codigo, nombre, tipo, modulo, descripcion)
   VALUES (-1, 'DUP_VAL_ON_INDEX', 'PREDEFINIDA', 'General', 'Ya existe un registro con ese valor (dato repetido en un campo único)');

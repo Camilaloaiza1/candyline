@@ -66,6 +66,7 @@ Oracle FREE  C##CANDYLINE
 | 1.4 | Repaso de usabilidad: bandeja del día, siguiente paso del pedido, cliente nuevo en el pedido, sin jerga | 🔨 Lista (114 tests), solo frontend |
 | 1.5 | Cierre de interfaz: filtro de fase desde la bandeja y último precio por proveedor | 🔨 Lista (116 tests), solo frontend y lecturas |
 | 1.6 | Scripts maestros de la base versionados en `bd/` + generador del instalador | 🔨 Lista (118 tests) |
+| 1.7 | Reglas de protección en la base: EFECTIVO y acceso a Administración (`sql/04`) | 🔨 Lista (124 tests); `sql/04` aplicado en `C##CANDYLINE` (2026-12-05) |
 
 ## Bitácora de iteraciones
 
@@ -341,5 +342,67 @@ Suite final: **116 tests** = 78 unitarios (77 + 1: `faseDeEnlace`) + 38 de integ
 
 #### Tests
 Suite final: **118 tests** = 80 unitarios (78 + 2 de [tests/unit/config.test.js](tests/unit/config.test.js): ruta por defecto `bd/` y presencia de los maestros) + 38 de integración (sin cambios).
+
+---
+
+### Iteración 1.7 — Reglas de protección en la base (EFECTIVO y acceso a Administración)
+
+| | |
+|---|---|
+| **Fecha** | 2026-12-05 |
+| **Estado** | 🔨 Lista: 124 tests en verde. `sql/04` aplicado en `C##CANDYLINE` el 2026-12-05 con OK de Camila Loaiza; maestros de `bd/` e instalador actualizados. |
+| **Objetivo** | Cerrar los ⏳ *Desactivar EFECTIVO* (1.2) y *Protección contra quedarse sin acceso* (1.3). Ahora que la app se usa contra la base real, una edición desde los maestros podía dejar el sistema sin pantalla para arreglarse. |
+
+#### Qué se hizo
+- [sql/04_reglas_proteccion.sql](sql/04_reglas_proteccion.sql) (idempotente):
+  - Mensajes **-20107** `SIN_ACCESO_ADMINISTRACION` y **-20108** `EFECTIVO_REQUERIDO`.
+  - Paquete `PKG_REGLAS` con 3 comprobaciones.
+  - 7 triggers **de sentencia** `TRG_REGLA_*` sobre usuarios, roles, perfiles, perfil_permisos, permisos, menus y metodos_pago.
+- Qué protegen las reglas:
+  - Siempre queda al menos un usuario activo con un perfil activo que tenga `USUARIOS_GESTIONAR`.
+  - Usuarios y Perfiles del menú (y su grupo) siguen visibles.
+  - EFECTIVO existe y está activo.
+- La app no cambió: muestra el error con su código, como cualquier -20xxx.
+- [tests/integracion/reglas.test.js](tests/integracion/reglas.test.js): 6 pruebas.
+  - Comprueban que cada regla salta y que el request se deshace completo.
+  - Comprueban que las demás opciones se siguen editando.
+- Maestros en `bd/`:
+  - Script completo con la sección agregada.
+  - Datos iniciales con -20107/-20108.
+  - LEEME: sección 17, 9 paquetes y 52 triggers.
+  - El generador espera PACKAGE 9 y TRIGGER 52.
+
+#### Decisiones tomadas (con el usuario)
+- **Las reglas van en la base, no en Node** (criterio del proyecto: sin lógica de negocio en el servidor). Así valen también desde SQL Developer.
+- **Triggers de sentencia que revisan el estado final**, en vez de triggers por fila, porque:
+  - evitan ORA-04091 (tabla mutante);
+  - cubren cualquier camino que lleve a la falla: quitar el permiso, desactivar perfil, rol o usuario, u ocultar el menú.
+- Solo UPDATE y DELETE: los INSERT no rompen las reglas y la carga inicial sigue igual.
+- **Aplicar en la base real**: OK de Camila Loaiza tras ver el script. Antes se verificó, solo leyendo, que la base ya cumplía las reglas.
+
+#### Problemas encontrados y solución
+- **La primera corrida de las pruebas (sin `sql/04` instalado) dejó el esquema de prueba sin administración.**
+  - Síntoma: desactivó EFECTIVO, el perfil ADMINISTRADOR y el menú Administración, y 18 pruebas fallaron en cascada.
+  - Es justo el daño que la regla previene.
+  - Solución: se recreó el esquema de prueba y las pruebas ahora deshacen su cambio si una regla no salta.
+  - `C##CANDYLINE` no se tocó.
+
+#### Verificación end-to-end
+- `npm run bd:aplicar -- --confirmo 04_reglas_proteccion.sql`:
+  - inválidos 0 → 0;
+  - `PKG_REGLAS` y los 7 `TRG_REGLA_*` VALID;
+  - 9 paquetes, 52 triggers, 73 mensajes de error.
+- Esquema de prueba recreado **desde los maestros de `bd/`**: 0 inválidos, 124/124.
+- Nota operativa: hoy hay **un solo administrador** activo (`admin@candyline.com`), que no se puede desactivar ni cambiar de rol hasta que exista otro.
+
+#### ⏳ Diferido — NO perder
+- ~~⏳ Desactivar EFECTIVO (1.2)~~ → resuelto con -20108.
+- ~~⏳ Protección contra quedarse sin acceso (1.3)~~ → resuelto con -20107.
+- ⏳ **Bloqueo por intentos fallidos / vencimiento de clave** (parte de *Políticas de clave*, 1.3).
+  - Requiere columnas nuevas en `USUARIOS` y cambiar el login.
+  - Queda como decisión aparte de Camila Loaiza.
+
+#### Tests
+Suite final: **124 tests** = 80 unitarios (sin cambios) + 44 de integración (38 + 6 de reglas).
 
 ---

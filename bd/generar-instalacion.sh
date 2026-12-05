@@ -85,7 +85,7 @@ cat >> "$OUT" <<'EOF'
 EXEC DBMS_UTILITY.COMPILE_SCHEMA(USER, FALSE);
 PROMPT Objetos inválidos (debe salir vacío):
 SELECT object_type, object_name FROM user_objects WHERE status = 'INVALID';
-PROMPT Conteos esperados (2026-12-05): PACKAGE 8, SEQUENCE 28, TABLE 26, TRIGGER 45, TYPE 46, VIEW 23
+PROMPT Conteos esperados (2026-12-05): PACKAGE 9, SEQUENCE 28, TABLE 26, TRIGGER 52, TYPE 46, VIEW 23
 SELECT object_type, COUNT(*) AS cantidad FROM user_objects
  WHERE object_type IN ('TABLE','VIEW','TRIGGER','TYPE','PACKAGE','SEQUENCE')
  GROUP BY object_type ORDER BY object_type;

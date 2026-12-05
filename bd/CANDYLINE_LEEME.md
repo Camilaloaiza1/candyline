@@ -36,8 +36,8 @@ Este documento acompaña a los archivos **`CANDYLINE_script_completo.sql`** (est
 | Índices adicionales | 37 | Acelerar búsquedas y llaves foráneas (los de PK/UNIQUE se crean con la tabla) |
 | Llaves foráneas | 35 | Integridad referencial entre tablas |
 | Vistas | 7 + 16 | 7 consultas listas (inventario, kardex, pedidos, recibos) + 16 vistas de objetos `OV_*` (sección 13) |
-| Paquetes | 8 | `PKG_SEGURIDAD`, `PKG_INVENTARIO`, `PKG_PEDIDOS`, `PKG_REPORTES`, `PKG_MANTENIMIENTO`, `PKG_ERRORES`, `PKG_AUDITORIA`, `PKG_USUARIOS` (sección 16) |
-| Triggers | 45 | Reglas automáticas: inventario, totales, fases, auditoría, inmutabilidad |
+| Paquetes | 9 | `PKG_SEGURIDAD`, `PKG_INVENTARIO`, `PKG_PEDIDOS`, `PKG_REPORTES`, `PKG_MANTENIMIENTO`, `PKG_ERRORES`, `PKG_AUDITORIA`, `PKG_USUARIOS` (sección 16), `PKG_REGLAS` (sección 17) |
+| Triggers | 52 | Reglas automáticas: inventario, totales, fases, auditoría, inmutabilidad + 7 de protección `TRG_REGLA_*` (sección 17) |
 | Tipos de objeto | 30 + 7 cuerpos | Capa objeto-relacional: herencia, REF, colecciones y métodos (sección 13) |
 
 ---
@@ -1296,3 +1296,37 @@ COMMIT;
 #### ⏳ Diferido — NO perder
 - ⏳ **Protección contra quedarse sin acceso** — nada impide quitar USUARIOS_GESTIONAR al perfil
   ADMINISTRADOR o desactivar el menú Administración. Si se necesita, la regla debe ir en la base.
+
+
+## 17. Reglas de protección `PKG_REGLAS` (2026-12-05)
+
+### 17.1 Qué protegen
+Desde la app web los maestros se editan directo (métodos de pago, perfiles, roles, menú). Sin estas
+reglas se podía dejar el sistema roto sin pantalla para arreglarlo:
+
+| Regla | Si se rompe | Vigila |
+|---|---|---|
+| Al menos un usuario **activo**, con perfil **activo** que tenga el permiso **activo** `USUARIOS_GESTIONAR` | -20107 | `TRG_REGLA_USUARIOS` (activo, rol), `TRG_REGLA_ROLES` (perfil), `TRG_REGLA_PERFILES` (activo), `TRG_REGLA_PERFIL_PERMISOS`, `TRG_REGLA_PERMISOS` (código, activo) |
+| Las opciones **Usuarios** (`/usuarios`) y **Perfiles y permisos** (`/perfiles`) del menú, y su grupo, siguen activas | -20107 | `TRG_REGLA_MENUS` (activo, ruta, padre) |
+| El método de pago **EFECTIVO** existe y está activo (`PKG_PEDIDOS` lo busca por nombre en las entregas) | -20108 | `TRG_REGLA_METODOS_PAGO` (nombre, activo) |
+
+### 17.2 Cómo funcionan
+Son triggers **de sentencia** (`AFTER UPDATE/DELETE`, sin `FOR EACH ROW`): pueden leer su propia
+tabla sin ORA-04091 y revisan el estado **final**. Si la regla no se cumple lanzan el error con
+`pkg_errores.sp_lanzar` (queda en `BITACORA_EXCEPCIONES`) y Oracle deshace la sentencia. Solo vigilan
+UPDATE y DELETE: los INSERT no rompen estas reglas y la carga inicial no se afecta. Un login (que
+actualiza `ULTIMO_ACCESO`) no las dispara. Valen igual desde la app que desde SQL Developer.
+
+Consecuencia práctica: con **un solo administrador** activo, ese usuario no se puede desactivar ni
+cambiar de rol hasta que exista otro.
+
+### 17.3 Archivos y aplicación
+- Fuente en el repo de la app: `sql/04_reglas_proteccion.sql` (idempotente; `npm run bd:aplicar -- --confirmo 04_reglas_proteccion.sql`).
+- `CANDYLINE_script_completo.sql`: agregado al final; `CANDYLINE_datos_iniciales.sql`: mensajes -20107 y -20108.
+- Aplicado en `C##CANDYLINE` el 2026-12-05 con OK de Camila Loaiza: 0 inválidos antes y después;
+  9 paquetes, 52 triggers, 73 mensajes de error.
+- Cierra el ⏳ *Protección contra quedarse sin acceso* de la sección 16.
+
+#### ⏳ Diferido — NO perder
+- ⏳ **Bloqueo por intentos fallidos / vencimiento de clave** — requiere columnas nuevas en `USUARIOS` y
+  cambiar el login de la app; queda como decisión aparte.
