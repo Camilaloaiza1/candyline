@@ -25,6 +25,7 @@ export async function iniciarApp({ queueTimeout } = {}) {
   await once(servidor, 'listening');
   return {
     base: `http://127.0.0.1:${servidor.address().port}`,
+    pool, // para pruebas que llaman a la base directamente (p. ej. reglas de PKG_USUARIOS)
     async cerrar() {
       await gestor.cerrarTodas();
       servidor.closeAllConnections();

@@ -10,8 +10,16 @@
  *    queda aunque la operación haga ROLLBACK). Catálogo: tabla ERRORES; editar la descripción
  *    requiere CONFIG_GESTIONAR (si no, el catálogo es de solo lectura).
  */
-import { esc, fFecha, cab, tabla, tabs, toast, modal, cerrarModal, cargando, opciones, datosForm, vacio } from '../util.js';
+import { esc, fFecha, cab, tabla, tabs, toast, modal, cerrarModal, cargando, opciones, datosForm, vacio, cap } from '../util.js';
 import { api, mostrarError, htmlError, codigoOra } from '../api.js';
+
+// Nombres legibles (1.4): la tabla y la acción se muestran en palabras; el filtro usa el valor real.
+const TABLAS = { CATEGORIAS: 'Categorías', ENTREGAS_DOMICILIO: 'Entregas a domicilio', ERRORES: 'Mensajes de error', MENUS: 'Menú',
+  METODOS_PAGO: 'Métodos de pago', PERFIL_PERMISOS: 'Permisos de los perfiles', PRODUCTOS_PROVEEDORES: 'Proveedores de productos',
+  PEDIDOS_PRODUCTOS: 'Productos de pedidos', UNIDADES_MEDIDA: 'Unidades de medida', ZONAS_DOMICILIO: 'Zonas de domicilio' };
+const tablaLegible = t => TABLAS[t] || cap(String(t ?? '').replace(/_/g, ' '));
+const ACCIONES = { INSERT: 'Creó', UPDATE: 'Modificó', DELETE: 'Eliminó' };
+const accionLegible = a => ACCIONES[a] || a;
 
 const qs = f => new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null)).toString();
 
@@ -27,39 +35,38 @@ export async function vAuditoria(main) {
   main.innerHTML = cargando();
   const fil = await api.get('/auditoria/filtros');
   const f = { desde: '', hasta: '', tabla: '', accion: '', usuario: '', pagina: 1 };
-  main.innerHTML = `${cab('Auditoría', 'Quién cambió qué y cuándo. Cada INSERT, UPDATE o DELETE de las tablas auditadas queda aquí y en el log plano.')}
+  main.innerHTML = `${cab('Auditoría', 'Quién creó, modificó o eliminó qué, y cuándo. Toca una fila para ver los datos de antes y de después.')}
   <form class="toolbar" id="f-aud">
     <label class="rango">Desde <input type="date" name="desde"></label>
     <label class="rango">Hasta <input type="date" name="hasta"></label>
-    <select name="tabla" aria-label="Tabla"><option value="">Todas las tablas</option>${fil.tablas.map(t => `<option>${esc(t)}</option>`).join('')}</select>
-    <select name="accion" aria-label="Acción"><option value="">Todas las acciones</option><option>INSERT</option><option>UPDATE</option><option>DELETE</option></select>
+    <select name="tabla" aria-label="Tabla"><option value="">Todas las tablas</option>${fil.tablas.map(t => `<option value="${esc(t)}">${esc(tablaLegible(t))}</option>`).join('')}</select>
+    <select name="accion" aria-label="Acción"><option value="">Todas las acciones</option><option value="INSERT">Creó</option><option value="UPDATE">Modificó</option><option value="DELETE">Eliminó</option></select>
     <select name="usuario" aria-label="Usuario">${opciones(fil.usuarios, '', u => u.nombre, 'Todos los usuarios')}</select>
     <button class="btn sm">Filtrar</button></form>
   <div id="aud">${cargando()}</div>
-  <section class="card" style="margin-top:18px"><h2>Log plano del servidor</h2><div id="log">${cargando()}</div></section>`;
+  <section class="card" style="margin-top:18px"><h2>Archivo de registro del servidor</h2><div id="log">${cargando()}</div></section>`;
 
   const cargar = async () => {
     try {
       const r = await api.get('/auditoria?' + qs(f));
       main.querySelector('#aud').innerHTML = tabla([
         { l: 'Fecha', v: a => fFecha(a.fecha_cre) },
-        { l: 'Acción', v: a => `<span class="chip">${esc(a.accion)}</span>` },
-        { l: 'Tabla', v: a => `<b>${esc(a.tabla_afectada)}</b>` },
+        { l: 'Acción', v: a => `<span class="chip">${esc(accionLegible(a.accion))}</span>` },
+        { l: 'Qué', v: a => `<b>${esc(tablaLegible(a.tabla_afectada))}</b>` },
         { l: 'Registro', n: 1, v: a => esc(a.registro_id ?? '—') },
         { l: 'Usuario', v: a => esc(a.usuario || (a.usuario_id ? `#${a.usuario_id}` : 'sin sesión')) },
         { l: 'IP', v: a => `<span class="mono">${esc(a.direccion_ip || '—')}</span>` },
-      ], r.filas, { fila: a => `class="fila-click" data-a="ver" data-id="${a.id}" tabindex="0"`, vacioT: 'Sin registros con esos filtros.' }) + paginacion(r);
+      ], r.filas, { fila: a => `class="fila-click" data-a="ver" data-id="${a.id}" tabindex="0"`, vacioT: 'Ningún cambio coincide con esos filtros.', vacioS: 'Amplía las fechas o quita algún filtro.' }) + paginacion(r);
     } catch (e) { mostrarError(e); }
   };
   const cargarLog = async () => {
     try {
       const l = await api.get('/auditoria/log');
-      main.querySelector('#log').innerHTML = `<div class="aviso info">El archivo lo escribe la base con <b>UTL_FILE</b> en la carpeta del servidor de Oracle (directorio CANDYLINE_LOG_DIR).
-        UTL_FILE <b>no es transaccional</b>: si una operación hace ROLLBACK, la fila de AUDITORIAS desaparece pero la línea del archivo se queda.
-        Por eso el log puede tener cambios que la tabla ya no muestra.</div>
+      main.querySelector('#log').innerHTML = `<div class="aviso info">Copia de cada cambio en un archivo del servidor. Si una operación se deshace, el cambio desaparece de la tabla de arriba
+        pero su línea se queda aquí: por eso el archivo puede mostrar cambios que la tabla ya no tiene.</div>
         ${l.archivo ? `<p class="rango-t">${esc(l.archivo)}${l.esDelDia ? ' (hoy)' : ' (no hay archivo de hoy: es el más reciente)'} · ${l.total} líneas · se muestran las últimas ${l.lineas.length}</p>
         <div class="log-plano">${l.lineas.map(x => esc([x.fecha, x.accion, x.tabla, x.registro_id, x.correo || '—', x.usuario_bd].join(' | '))).join('\n')}</div>`
-        : vacio('No hay archivos de log.', 'Revise RUTA_LOG en el .env y el directorio CANDYLINE_LOG_DIR.')}`;
+        : vacio('No hay archivo de registro.', 'El administrador del servidor debe revisar la carpeta de registros (RUTA_LOG).')}`;
     } catch (e) { mostrarError(e); }
   };
 
@@ -83,9 +90,9 @@ function verAuditoria(a) {
   const claves = [...new Set([...Object.keys(antes || {}), ...Object.keys(despues || {})])];
   const cambio = k => antes && despues && JSON.stringify(antes[k]) !== JSON.stringify(despues[k]);
   const lado = (obj, titulo) => `<div><h3>${titulo}</h3>${obj ? `<dl>${claves.map(k =>
-    `<div class="${cambio(k) ? 'cambio' : ''}"><dt>${esc(k)}</dt><dd>${valor(obj[k])}</dd></div>`).join('')}</dl>` : vacio('—', a.accion === 'INSERT' ? 'No existía antes.' : 'Ya no existe.')}</div>`;
+    `<div class="${cambio(k) ? 'cambio' : ''}"><dt>${esc(k)}</dt><dd>${valor(obj[k])}</dd></div>`).join('')}</dl>` : vacio('—', a.accion === 'INSERT' ? 'No existía antes.' : 'Se eliminó.')}</div>`;
   const n = claves.filter(cambio).length;
-  modal(`${esc(a.accion)} en ${esc(a.tabla_afectada)} · registro ${esc(a.registro_id ?? '—')}`, `
+  modal(`${esc(accionLegible(a.accion))} en ${esc(tablaLegible(a.tabla_afectada))} · registro ${esc(a.registro_id ?? '—')}`, `
     <p class="ayuda" style="margin-top:0">${fFecha(a.fecha_cre)} · ${esc(a.usuario || 'sin sesión')} · IP ${esc(a.direccion_ip || '—')}${a.descripcion ? ` · ${esc(a.descripcion)}` : ''}</p>
     ${a.accion === 'UPDATE' ? `<p class="aviso info">${n} campo${n === 1 ? '' : 's'} cambiaron (resaltados).</p>` : ''}
     <div class="diff">${lado(antes, 'Datos anteriores')}${lado(despues, 'Datos nuevos')}</div>`, 'lg');
@@ -96,7 +103,7 @@ export async function vExcepciones(main, ctx, pestana = 'ocurridas') {
   const puedeEditar = ctx.tiene('CONFIG_GESTIONAR');
   const puedeOcurridas = ctx.tiene('USUARIOS_GESTIONAR');
   if (!puedeOcurridas) pestana = 'catalogo';
-  main.innerHTML = `${cab('Excepciones', 'Trazabilidad de errores: qué excepciones ocurrieron y con qué mensaje se muestran.')}
+  main.innerHTML = `${cab('Excepciones', 'Operaciones que la base rechazó, y el mensaje que ve el usuario en cada caso.')}
     ${puedeOcurridas ? tabs('exc', [['ocurridas', 'Ocurridas'], ['catalogo', 'Catálogo de mensajes']], pestana) : ''}
     <div id="exc">${cargando()}</div>`;
   main.onclick = e => {
@@ -111,8 +118,8 @@ export async function vExcepciones(main, ctx, pestana = 'ocurridas') {
 async function ocurridas(cont) {
   const fil = await api.get('/excepciones/filtros');
   const f = { desde: '', hasta: '', codigo: '', modulo: '', usuario: '', pagina: 1 };
-  cont.innerHTML = `<div class="aviso info">Cada error de negocio que lanza la base (pkg_errores.sp_lanzar) se guarda aquí con una
-    <b>transacción autónoma</b>: queda registrado aunque la operación que falló se deshaga con ROLLBACK.</div>
+  cont.innerHTML = `<div class="aviso info">Cada vez que la base rechaza una operación (por ejemplo, vender sin existencia) queda anotado aquí,
+    aunque la operación no se haya guardado. Sirve para ver qué errores se repiten y a quién le pasan.</div>
   <form class="toolbar" id="f-exc">
     <label class="rango">Desde <input type="date" name="desde"></label>
     <label class="rango">Hasta <input type="date" name="hasta"></label>
@@ -132,7 +139,7 @@ async function ocurridas(cont) {
         { l: 'Mensaje', v: x => esc(x.mensaje) },
         { l: 'Módulo', v: x => esc(x.modulo || '—') },
         { l: 'Usuario', v: x => esc(x.usuario || x.correo || 'sin sesión') },
-      ], r.filas, { fila: x => `class="fila-click" data-a="ver" data-id="${x.id}" tabindex="0"`, vacioT: 'No hay excepciones con esos filtros.' }) + paginacion(r);
+      ], r.filas, { fila: x => `class="fila-click" data-a="ver" data-id="${x.id}" tabindex="0"`, vacioT: 'No hay errores con esos filtros.', vacioS: 'Amplía las fechas o quita algún filtro.' }) + paginacion(r);
     } catch (e) { mostrarError(e); }
   };
   cont.querySelector('#f-exc').onsubmit = ev => { ev.preventDefault(); Object.assign(f, datosForm(ev.target), { pagina: 1 }); cargar(); };
@@ -149,7 +156,7 @@ async function ocurridas(cont) {
         modal(`<span class="ora">${codigoOra(x.codigo)}</span> ${esc(x.nombre || '')}`, `
           <p><b>${esc(x.mensaje)}</b></p>
           <p class="ayuda">${fFecha(x.fecha_cre)} · ${esc(x.usuario || x.correo || 'sin sesión')} · módulo ${esc(x.modulo || '—')}</p>
-          <h3 style="margin:14px 0 6px;font-size:14px">Pila de llamadas (DBMS_UTILITY.FORMAT_CALL_STACK)</h3>
+          <h3 style="margin:14px 0 6px;font-size:14px">Detalle técnico (para soporte)</h3>
           <div class="pila">${esc(x.pila || '—')}</div>`, 'lg');
       } catch (err) { mostrarError(err); }
     }
@@ -172,7 +179,7 @@ async function catalogo(cont, puedeEditar) {
       { l: 'Módulo', v: x => esc(x.modulo || '—') },
       { l: 'Descripción', v: x => esc(x.descripcion) },
       ...(puedeEditar ? [{ l: '', n: 1, v: x => `<button class="btn sm ghost" data-a="editar" data-c="${x.codigo}">Editar</button>` }] : []),
-    ], lista, { vacioT: 'Nada coincide.' });
+    ], lista, { vacioT: 'Ningún mensaje coincide.', vacioS: 'Prueba con otra palabra o código.' });
   };
   pintar('');
   cont.querySelector('#q-err').oninput = e => pintar(e.target.value.toLowerCase().trim());

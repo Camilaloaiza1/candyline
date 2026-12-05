@@ -2,7 +2,7 @@
  * rutas/catalogos.js — Listas de solo lectura para los selects de las pantallas.
  *
  * Rutas: GET /api/catalogos/:nombre  con nombre en
- *   proveedores | clientes | productos | zonas | domiciliarios | metodos-pago
+ *   proveedores | clientes | productos | zonas | domiciliarios | metodos-pago | permisos
  * Notas: lee de las vistas de objetos OV_*. Cada lista pide alguno de los permisos de las
  *   pantallas que la usan (las vistas no validan permisos).
  */
@@ -12,7 +12,7 @@ import { errorApp } from '../errores.js';
 
 const CATALOGOS = {
   proveedores: {
-    permisos: ['INVENTARIO_GESTIONAR', 'PROVEEDORES_GESTIONAR'],
+    permisos: ['INVENTARIO_GESTIONAR', 'PROVEEDORES_GESTIONAR', 'PRODUCTOS_GESTIONAR'],
     sql: `SELECT p.id, p.nombre, p.nit, p.telefono FROM ov_proveedores p WHERE p.activo = 1 ORDER BY p.nombre`,
   },
   clientes: {
@@ -29,13 +29,17 @@ const CATALOGOS = {
             FROM ov_productos p WHERE p.activo = 1 ORDER BY p.nombre`,
   },
   zonas: {
-    permisos: ['VENTAS_REGISTRAR'],
+    permisos: ['VENTAS_REGISTRAR', 'CLIENTES_GESTIONAR'],
     sql: `SELECT z.id, z.nombre, z.valor_domicilio FROM ov_zonas_domicilio z WHERE z.activo = 1 ORDER BY z.nombre`,
   },
   domiciliarios: {
     permisos: ['VENTAS_REGISTRAR'],
     sql: `SELECT u.id, u.fn_nombre_completo() AS nombre, u.telefono
             FROM ov_usuarios u WHERE u.activo = 1 AND u.fn_perfil() = 'DOMICILIARIO' ORDER BY u.nombre`,
+  },
+  permisos: {
+    permisos: ['USUARIOS_GESTIONAR'],
+    sql: `SELECT p.id, p.codigo, p.nombre, p.modulo, p.descripcion FROM ov_permisos p WHERE p.activo = 1 ORDER BY p.modulo, p.nombre`,
   },
   'metodos-pago': {
     permisos: ['VENTAS_REGISTRAR', 'ENTREGAS_REGISTRAR'],

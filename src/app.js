@@ -24,6 +24,8 @@ import { rutasPedidos } from './rutas/pedidos.js';
 import { rutasReportes } from './rutas/reportes.js';
 import { rutasTrazabilidad } from './rutas/trazabilidad.js';
 import { rutasObjetos } from './rutas/objetos.js';
+import { rutasMaestros } from './rutas/maestros.js';
+import { rutasUsuarios } from './rutas/usuarios.js';
 
 export const MINUTOS_SESION = 30;
 
@@ -49,6 +51,8 @@ export function crearApp({ pool, gestor, cfg }) {
   rutasReportes(api, ctx);
   rutasTrazabilidad(api, ctx);
   rutasObjetos(api, ctx);
+  rutasMaestros(api, ctx);
+  rutasUsuarios(api, ctx);
   api.use((req, res) => res.status(404).json({ mensaje: 'Ruta no encontrada' }));
   app.use('/api', api);
 

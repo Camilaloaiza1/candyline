@@ -10,14 +10,18 @@
  *  - '/errores' (Configuración → Mensajes de error) abre la pantalla Excepciones en la
  *    pestaña Catálogo.
  *  - Las rutas internas que no son del menú (p. ej. '/pedidos/5') se resuelven por prefijo.
+ *  - Una vista con trabajo sin guardar pone salida.guardia (util.js); el router pregunta antes
+ *    de salir (cambio de pantalla, Salir o cerrar la pestaña).
  */
-import { $, esc, ico, cab, vacio, cerrarModal, toast } from './util.js';
+import { $, esc, ico, cab, vacio, cerrarModal, toast, salida } from './util.js';
 import { api, siPierdeSesion, htmlError } from './api.js';
 import * as inventario from './vistas/inventario.js';
 import * as ventas from './vistas/ventas.js';
 import * as reportes from './vistas/reportes.js';
 import * as trazabilidad from './vistas/trazabilidad.js';
 import * as objetos from './vistas/objetos.js';
+import * as maestros from './vistas/maestros.js';
+import * as seguridad from './vistas/seguridad.js';
 
 const VISTAS = {
   '/inicio': inventario.vInicio,
@@ -36,6 +40,15 @@ const VISTAS = {
   '/excepciones': trazabilidad.vExcepciones,
   '/errores': (main, ctx) => trazabilidad.vExcepciones(main, ctx, 'catalogo'),
   '/objetos': objetos.vObjetos,
+  '/categorias': maestros.vista('categorias'),
+  '/unidades': maestros.vista('unidades'),
+  '/proveedores': maestros.vista('proveedores'),
+  '/clientes': maestros.vista('clientes'),
+  '/metodos-pago': maestros.vista('metodos-pago'),
+  '/zonas': maestros.vista('zonas'),
+  '/usuarios': seguridad.vUsuarios,
+  '/perfiles': seguridad.vPerfiles,
+  '/menus': seguridad.vMenus,
 };
 
 const S = { sesion: null };
@@ -90,7 +103,7 @@ function pintarShell() {
   $('#app').innerHTML = `<div class="shell"><aside class="side">
     <div class="side-top"><div class="logo">Candy<span>Line</span></div>
       <nav class="menu" aria-label="Módulos">${menuHTML(menu, actual)}</nav></div>
-    <div class="side-user"><div><b>${esc(usuario?.nombre)}</b><small>${esc(usuario?.perfil)}</small></div><button class="btn sm ghost-l" data-a="salir">Salir</button></div>
+    <div class="side-user"><div><b>${esc(usuario?.nombre)}</b><small>${esc(usuario?.perfil)}</small></div><div class="side-acc"><button class="btn sm ghost-l" data-a="mi-clave">Cambiar mi clave</button><button class="btn sm ghost-l" data-a="salir">Salir</button></div></div>
   </aside><main class="main" id="main"></main></div>`;
   pintarVista();
 }
@@ -115,7 +128,7 @@ async function pintarVista() {
     return;
   }
   if (!base) {
-    main.innerHTML = `<div class="diferido">${cab(esc(delMenu.nombre), '')}${vacio('Pendiente (diferido)', 'Esta pantalla no hace parte de la iteración 1.1. Está registrada en la bitácora del proyecto.')}</div>`;
+    main.innerHTML = `<div class="diferido">${cab(esc(delMenu.nombre), '')}${vacio('Pendiente (diferido)', 'Esta pantalla todavía no está construida. Está registrada en la bitácora del proyecto.')}</div>`;
     return;
   }
   try {
@@ -132,13 +145,29 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
   if (b.dataset.a === 'cerrar') cerrarModal();
+  if (b.dataset.a === 'mi-clave') seguridad.cambiarMiClave();
   if (b.dataset.a === 'salir') {
+    const aviso = salida.guardia?.();
+    if (aviso && !window.confirm(aviso)) return;
+    salida.guardia = null;
     try { await api.del('/sesion'); } catch { /* igual se sale */ }
     S.sesion = null; location.hash = ''; vLogin();
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal-root').innerHTML) cerrarModal(); });
-window.addEventListener('hashchange', () => { if (S.sesion) pintarVista(); });
+// Guardia de salida (1.4): si la vista tiene trabajo sin guardar (salida.guardia() devuelve un
+// texto), se pregunta antes de cambiar de pantalla; si la persona se queda, se restaura el hash.
+let hashPrevio = location.hash;
+let ignorarHash = false;
+window.addEventListener('hashchange', () => {
+  if (ignorarHash) { ignorarHash = false; return; }
+  const aviso = salida.guardia?.();
+  if (aviso && !window.confirm(aviso)) { ignorarHash = true; location.hash = hashPrevio; return; }
+  salida.guardia = null;
+  hashPrevio = location.hash;
+  if (S.sesion) pintarVista();
+});
+window.addEventListener('beforeunload', e => { if (salida.guardia?.()) e.preventDefault(); });
 siPierdeSesion(e => {
   if (!S.sesion) return;
   S.sesion = null;

@@ -11,7 +11,8 @@
  *  - Sin conexión (ORA-12541/12514, NJS-5xx del modo thin) → 503.
  *  - NJS-040 / NJS-076 (pool lleno o cola llena) → 503 "No hay conexiones libres".
  *  - Otros ORA → 500 "Error interno" con el código (se muestra en pantalla a propósito).
- *  - Errores de validación de la aplicación traen `estado` (400…) y se respetan.
+ *  - Errores de validación de la aplicación traen `estado` (400…) y se respetan; si traen
+ *    `codigo` (p. ej. -1 al traducir ORA-00001 con el mensaje de ERRORES) va en el cuerpo.
  */
 
 const ORA_SIN_CONEXION = new Set([12541, 12514, 12170, 12537, 12547, 3113, 3114, 3135]);
@@ -40,7 +41,7 @@ export function traducirError(err) {
     return { estado: 500, cuerpo: { codigo, mensaje: 'Error interno' } };
   }
   if (Number.isInteger(err?.estado) && err.estado >= 400 && err.estado < 500) {
-    return { estado: err.estado, cuerpo: { mensaje: err.message } };
+    return { estado: err.estado, cuerpo: { ...(Number.isInteger(err.codigo) ? { codigo: err.codigo } : {}), mensaje: err.message } };
   }
   return { estado: 500, cuerpo: { mensaje: 'Error interno' } };
 }

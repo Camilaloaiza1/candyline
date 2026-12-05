@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
-import { normalizarHashPhp, verificarClave, MENSAJE_LOGIN_FALLIDO } from '../../src/autenticacion.js';
+import { normalizarHashPhp, verificarClave, MENSAJE_LOGIN_FALLIDO, hashClave, validarClaveNueva } from '../../src/autenticacion.js';
 
 // Un hash "de PHP": el mismo algoritmo, solo cambia el prefijo
 const hashPhp = clave => bcrypt.hashSync(clave, 4).replace(/^\$2b\$/, '$2y$');
@@ -34,4 +34,18 @@ test('verificarClave devuelve false (sin lanzar) con hash vacío o dañado', asy
 
 test('el mensaje de login fallido es siempre el mismo', () => {
   assert.equal(MENSAJE_LOGIN_FALLIDO, 'Correo o contraseña incorrectos');
+});
+
+test('hashClave produce un hash $2y$ (como PHP) que verificarClave acepta', async () => {
+  const h = await hashClave('Clave.Segura1');
+  assert.match(h, /^\$2y\$10\$[./A-Za-z0-9]{53}$/);
+  assert.equal(await verificarClave('Clave.Segura1', h), true);
+  assert.equal(await verificarClave('otra', h), false);
+});
+
+test('validarClaveNueva exige mínimo 8 caracteres y máximo 72 bytes (límite de bcrypt)', () => {
+  assert.throws(() => validarClaveNueva('corta'), { estado: 400, message: 'La clave debe tener al menos 8 caracteres' });
+  assert.throws(() => validarClaveNueva(''), { estado: 400 });
+  assert.throws(() => validarClaveNueva('ñ'.repeat(40)), { message: /demasiado larga/ });
+  assert.equal(validarClaveNueva('  Clave.Segura1  '), '  Clave.Segura1  ', 'no recorta: los espacios son parte de la clave');
 });

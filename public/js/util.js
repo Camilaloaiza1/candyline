@@ -1,7 +1,8 @@
 /*
  * util.js — Helpers de interfaz tomados del prototipo (Desktop/Candyline/js/app.js) y
  * adaptados a módulos ES: esc, formato COP, fechas, cab, vacio, kpi, tablas, fases,
- * toast, modal, confirmar, imprimir y copiar (WhatsApp), e íconos del menú.
+ * toast, modal, confirmar, imprimir y copiar (WhatsApp), e íconos del menú; y la guardia
+ * de salida (`salida`) para pantallas con trabajo sin guardar.
  *
  * Uso: import { esc, m, cab, tabla, toast, modal } from './util.js';
  * Notas: todo texto que venga de la base pasa por esc() antes de ir al HTML.
@@ -46,22 +47,34 @@ export function tabla(cols, filas, { fila = () => '', vacioT = 'Sin datos.', vac
   <tbody>${filas.map(f => `<tr ${fila(f)}>${cols.map(c => `<td${c.n ? ' class="n"' : ''} data-l="${esc(c.l)}">${c.v(f)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
-/** Tabla con las columnas que traiga el resultado (reportes, capa de objetos). */
-export function tablaDinamica(filas, { dinero = [] } = {}) {
-  if (!filas.length) return vacio('Sin filas.', '');
-  const claves = Object.keys(filas[0]);
+/**
+ * Tabla con las columnas que traiga el resultado (reportes, capa de objetos).
+ * `orden`: claves que van primero (el resto sigue detrás, así una columna nueva no se pierde);
+ * `etiqueta(k)`: encabezado; `formato[k](valor)`: html a medida; `vacioT/vacioS`: estado vacío.
+ */
+export function tablaDinamica(filas, { dinero = [], orden = [], etiqueta = k => k.replace(/_/g, ' '), formato = {}, vacioT = 'Sin filas.', vacioS = '' } = {}) {
+  if (!filas.length) return vacio(vacioT, vacioS);
+  const todas = Object.keys(filas[0]);
+  const claves = [...orden.filter(k => todas.includes(k)), ...todas.filter(k => !orden.includes(k))];
   return tabla(claves.map(k => ({
-    l: esc(k.replace(/_/g, ' ')),
+    l: esc(etiqueta(k)),
     n: typeof filas[0][k] === 'number' ? 1 : 0,
     v: f => {
       const x = f[k];
       if (x === null || x === undefined) return '<span class="muted">—</span>';
+      if (formato[k]) return formato[k](x);
       if (dinero.includes(k)) return m(x);
       if (typeof x === 'string' && /^\d{4}-\d\d-\d\dT/.test(x)) return fFecha(x);
       return esc(x);
     },
   })), filas);
 }
+
+/**
+ * Guardia de salida (1.4): una vista con trabajo sin guardar asigna salida.guardia = () => texto
+ * (o null si ya no hay nada que perder); app.js la consulta antes de cambiar de pantalla.
+ */
+export const salida = { guardia: null };
 
 let tToast;
 export function toast(msg, error = false) {

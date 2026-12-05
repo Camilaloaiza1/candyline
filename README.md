@@ -51,6 +51,8 @@ Oracle FREE  C##CANDYLINE
 | El servidor no tiene lógica de negocio: escribe con procedimientos y lee de VW_*/OV_* | La base ya concentra reglas, auditoría y errores; la web no debe duplicarlas ni saltárselas. |
 | Excepciones documentadas: (a) login lee `usuarios`; (b) `UPDATE errores` tras `sp_verificar_permiso('CONFIG_GESTIONAR')`; (c) lectura de AUDITORIAS y BITACORA_EXCEPCIONES | No existen procedimientos/vistas para esas operaciones; cada excepción está comentada en su archivo. |
 | 1 sesión web = 1 sesión Oracle (`sp_establecer_usuario` una sola vez) | La auditoría y `fn_usuario_actual` dependen del contexto de sesión Oracle. |
+| Excepción (d): datos maestros con `INSERT`/`UPDATE` directos desde Node ([src/maestros.js](src/maestros.js)), columnas fijas, siempre tras `sp_verificar_permiso`; "quitar" = `ACTIVO = 0` | La base no tiene procedimientos para esas tablas y Camila Loaiza decidió no modificarla (2026-12-04). Auditoría, FECHA_ACT y TRG_PRODUCTOS_BIU siguen actuando porque son triggers. |
+| Usuarios por paquete propio `PKG_USUARIOS` (sql/03); el hash bcrypt `$2y$` lo calcula Node | Camila Loaiza prefirió que los usuarios se escriban desde la base. Oracle no tiene bcrypt, así que el paquete recibe el hash y rechaza cualquier cosa que no lo sea (-20102). |
 | Errores ORA-2xxxx se muestran con su código en pantalla | Pedido explícito: el código ayuda a soporte y a la socialización. |
 | Pruebas contra un esquema temporal vía proxy (`NO AUTHENTICATION` + `CONNECT THROUGH`) | Nunca se prueba contra la base real; no hay contraseña nueva que guardar. |
 
@@ -59,6 +61,9 @@ Oracle FREE  C##CANDYLINE
 | # | Objetivo | Estado |
 |---|---|---|
 | 1.1 | App web completa de operación + trazabilidad (auditoría, excepciones, capa de objetos) | 🔨 Lista: código probado (71 tests) y scripts aplicados en `C##CANDYLINE` (2026-12-04). Falta recorrido visual de Camila Loaiza |
+| 1.2 | Datos maestros: categorías, unidades, métodos de pago, zonas, proveedores, clientes y productos (crear, editar, desactivar, reactivar) | 🔨 Lista (92 tests) |
+| 1.3 | Seguridad: usuarios (clave bcrypt), roles, perfiles y permisos, menú | 🔨 Lista (106 tests); `sql/03` aplicado en `C##CANDYLINE` (2026-12-04) |
+| 1.4 | Repaso de usabilidad: bandeja del día, siguiente paso del pedido, cliente nuevo en el pedido, sin jerga | 🔨 Lista (114 tests), solo frontend |
 
 ## Bitácora de iteraciones
 
@@ -122,5 +127,137 @@ Oracle FREE  C##CANDYLINE
 
 #### Tests
 Suite final: **71 tests** — 48 unitarios (`npm test`) + 23 de integración contra `C##CANDYLINE_PRUEBA_WEB` (`npm run bd:prueba:crear && npm run test:integracion`). Baseline anterior: 0 (proyecto nuevo).
+
+---
+
+### Iteración 1.2 — Datos maestros editables sin tocar la base
+
+| | |
+|---|---|
+| **Fecha** | 2026-12-04 |
+| **Estado** | 🔨 Lista: 92 tests en verde contra `C##CANDYLINE_PRUEBA_WEB`. Sin cambios en la base de datos. |
+| **Objetivo** | Terminar la interfaz: las opciones del menú de maestros mostraban "Pendiente (diferido)" (⏳ *CRUD de datos maestros* de la 1.1) y Productos era de solo lectura, así que no había cómo dar de alta productos, clientes o zonas desde la app. |
+
+#### Qué se hizo
+- [src/maestros.js](src/maestros.js): definición declarativa de 7 maestros (tabla, vista OV_* de lectura, permiso, campos con etiqueta/tipo/máximo/obligatorio, UNIQUE → campo). De ahí salen la validación, el SQL con columnas fijas (`INSERT … RETURNING id`, `UPDATE … WHERE id`) y la definición pública que usa el frontend para armar el formulario.
+- [src/rutas/maestros.js](src/rutas/maestros.js): `GET /api/maestros/:nombre[/definicion]`, `POST`, `PUT /:id`, `PUT /:id/activo`. Los ORA-00001/01400/02290/02291/02292 se responden 422 con el mensaje de la tabla ERRORES (`pkg_errores.fn_mensaje`) y el campo afectado (p. ej. "Ya existe un registro con ese valor (Nombre)"). Productos sincroniza `PRODUCTOS_PROVEEDORES`.
+- [src/errores.js](src/errores.js): un error de la app puede llevar `codigo` (se muestra el ORA en pantalla).
+- [src/rutas/catalogos.js](src/rutas/catalogos.js): zonas también con CLIENTES_GESTIONAR y proveedores también con PRODUCTOS_GESTIONAR (los usan los formularios nuevos).
+- Frontend: [public/js/vistas/maestros.js](public/js/vistas/maestros.js) (pantalla genérica: búsqueda, "Ver inactivos", crear/editar en modal, desactivar con confirmación, reactivar). Rutas nuevas en [app.js](public/js/app.js): `/categorias`, `/unidades`, `/proveedores`, `/clientes`, `/metodos-pago`, `/zonas`; `/productos` ahora es editable con sus columnas de ganancia y estado de stock. Estilos en [extra.css](public/css/extra.css).
+
+#### Decisiones tomadas (con el usuario)
+- **No tocar la base** (Camila Loaiza): sin paquete nuevo; escritura directa como excepción (d) documentada. Se descartó crear `PKG_MAESTROS`.
+- **Quitar = desactivar** (`ACTIVO = 0`), nunca borrar; se puede reactivar (Camila Loaiza).
+- **Productos editable** en esta iteración (Camila Loaiza); la existencia no se edita (la base la pone en 0 al crear y la cambian compras/ajustes).
+- Orden de trabajo: maestros (1.2) → seguridad (1.3) → usabilidad (1.4) (Camila Loaiza).
+- `PRODUCTOS_PROVEEDORES` sí se borra al quitar un proveedor del producto: es una relación, no un maestro.
+
+#### ⏳ Diferido — NO perder
+- ⏳ **Usuarios, roles, perfiles/permisos y menú** — quedan para la 1.3 (siguen mostrando "Pendiente (diferido)").
+- ⏳ **Precio de referencia por proveedor** (`PRODUCTOS_PROVEEDORES.PRECIO_REFERENCIA`) — el formulario solo marca qué proveedores venden el producto; el precio no se edita. Retomar si se necesita para compras.
+- ⏳ **Desactivar EFECTIVO** — la base busca el método 'EFECTIVO' por nombre; la pantalla lo advierte pero no lo impide (impedirlo sería lógica de negocio en Node). Si se vuelve un problema, la regla debería ir en la base.
+
+#### Verificación end-to-end
+- Recorrido HTTP en modo prueba: admin accede a los 7 maestros; vendedor solo a clientes (resto 403 `-20003`).
+- La auditoría de la base registra los INSERT/UPDATE de los maestros (probado en integración).
+- Pendiente: recorrido visual de Camila Loaiza en el navegador.
+
+#### Tests
+Suite final: **92 tests** = 61 unitarios (48 + 13: definición de maestros y código en errores) + 31 de integración (23 + 8 de maestros).
+
+---
+
+### Iteración 1.3 — Seguridad: usuarios, perfiles, roles y menú
+
+| | |
+|---|---|
+| **Fecha** | 2026-12-04 |
+| **Estado** | 🔨 Lista: 106 tests en verde; `sql/03` aplicado en `C##CANDYLINE` el 2026-12-04 con OK de Camila Loaiza; scripts maestros y LEEME (sección 16) actualizados. Pendiente: recorrido visual. |
+| **Objetivo** | Terminar las pantallas de Administración que quedaban en "Pendiente": usuarios, perfiles y permisos, roles y menú. Con esto todas las opciones del menú tienen pantalla. |
+
+#### Qué se hizo
+- [sql/03_pkg_usuarios.sql](sql/03_pkg_usuarios.sql) (idempotente): paquete nuevo `PKG_USUARIOS` (`sp_crear_usuario`, `sp_actualizar_usuario`, `sp_cambiar_clave`, `sp_cambiar_mi_clave`, `sp_cambiar_estado`) y mensajes -20101..-20106 (correo repetido, clave que no es hash, id inexistente, autodesactivación, rol inexistente, dato inválido). `PKG_SEGURIDAD` no cambia.
+- [src/autenticacion.js](src/autenticacion.js): `hashClave` (bcrypt con prefijo `$2y$`, como PHP) y `validarClaveNueva` (8 caracteres mínimo, 72 bytes máximo).
+- [src/rutas/usuarios.js](src/rutas/usuarios.js): `/api/usuarios` (lista sin el hash, crear, editar, restablecer clave, activar/desactivar) y `PUT /api/sesion/clave` (cambiar la propia, verificando la actual).
+- [src/maestros.js](src/maestros.js) + [src/rutas/maestros.js](src/rutas/maestros.js): perfiles (permisos en `PERFIL_PERMISOS`), roles y menú. Nuevas opciones de la definición: `soloAlCrear`, `sinActivo`, `soloEditar`, campo `opcion` y relaciones `refs` genéricas. Catálogo nuevo `/api/catalogos/permisos`.
+- Frontend: [public/js/vistas/seguridad.js](public/js/vistas/seguridad.js) (Usuarios, Perfiles y permisos + pestaña Roles, Menú en árbol, "Cambiar mi clave" en el pie del menú lateral). La pantalla genérica de maestros soporta las nuevas opciones (permisos agrupados por módulo con casillas).
+
+#### Decisiones tomadas (con el usuario)
+- **Usuarios por la base** con `PKG_USUARIOS` (Camila Loaiza: "la idea es que se guarde en la base"). Se le explicó que la clave queda en `USUARIOS.CONTRASENA` en cualquier caso; la diferencia es quién escribe la tabla. El hash lo calcula Node porque Oracle no tiene bcrypt.
+- **Cambia la clave el administrador (restablecer) y el propio usuario** (con su clave actual) (Camila Loaiza).
+- **Perfiles editables con sus permisos; roles editables; catálogo de permisos solo lectura** (Camila Loaiza): los códigos de permiso los usa el código de la base.
+- **Menú: solo nombre, orden, ícono y activar/desactivar** (Camila Loaiza); no se crean opciones ni se cambia ruta o permiso.
+- El **nombre de un perfil no se cambia después de crearlo**: `PKG_SEGURIDAD` y `PKG_REPORTES` buscan el perfil `'DOMICILIARIO'` por nombre.
+- Perfiles, roles y menú siguen la excepción (d) (DML directo, sin tocar la base), igual que la 1.2.
+- "Cambiar mi clave" lee el hash del usuario en sesión para verificar la clave actual: misma lectura que la excepción (a) del login.
+
+#### ⏳ Diferido — NO perder
+- ~~⏳ **Aplicar `sql/03` en C##CANDYLINE**~~ → ejecutado 2026-12-04 con OK de Camila Loaiza (ver Verificación). Maestros actualizados (`CANDYLINE_script_completo.sql` con el script al final, `CANDYLINE_datos_iniciales.sql` con -20101..-20106, `CANDYLINE_LEEME.md` paquetes 8, errores 71 y sección 16); respaldos `CANDYLINE_*_ANTES_pkg_usuarios.*`.
+- ⏳ **Protección contra quedarse sin acceso** — nada impide quitarle USUARIOS_GESTIONAR al perfil ADMINISTRADOR o desactivar el menú Administración, y el administrador perdería esas pantallas. Solo la base podría impedirlo de forma confiable (regla de negocio). Retomar si pasa o antes de producción.
+- ⏳ **Políticas de clave** (complejidad, vencimiento, bloqueo por intentos fallidos) — fuera de alcance; hoy solo largo mínimo 8.
+
+#### Verificación end-to-end
+- Recorrido HTTP en modo prueba: admin accede a usuarios, perfiles, roles, menú y catálogo de permisos; domiciliario recibe 403 `-20003` en todo eso y puede usar "Cambiar mi clave".
+- Todas las rutas del menú del administrador (25) tienen pantalla: ya no queda ninguna "Pendiente".
+- **Base real** (`npm run bd:aplicar -- --confirmo 03_pkg_usuarios.sql`): inválidos 0 → 0; `PKG_USUARIOS` válido; 71 mensajes de error.
+- **Maestros actualizados**: esquema de prueba recreado desde ellos → 0 errores, 0 inválidos, 106/106.
+- Pendiente: recorrido visual de Camila Loaiza.
+
+#### Tests
+Suite final: **106 tests** = 69 unitarios (61 + 8: claves y definiciones de seguridad) + 37 de integración (31 + 6: usuarios por PKG_USUARIOS, -20101, -20104, -20102 directo en la base, perfiles/roles/menú, permisos del vendedor).
+
+---
+
+### Iteración 1.4 — Repaso de usabilidad: la app dice qué sigue
+
+| | |
+|---|---|
+| **Fecha** | 2026-12-04 |
+| **Estado** | 🔨 Lista: 114 tests en verde. Solo frontend, **sin cambios en la base**. Pendiente: recorrido visual de Camila Loaiza. |
+| **Objetivo** | Responder a "no es tan intuitiva" (Camila Loaiza, iteración 1.1): que cada perfil vea al entrar qué tiene pendiente, que el pedido diga cuál es el siguiente paso, y quitar el lenguaje técnico de las pantallas de uso diario. |
+
+#### Qué se hizo
+- [public/js/flujo.js](public/js/flujo.js) (nuevo, lógica pura y probada): `clasificarBandeja`, `pasosPedido`, `siguientePaso`, `etiquetaColumna`.
+- **Inicio como bandeja del día** ([inventario.js](public/js/vistas/inventario.js)):
+  - Quien vende ve tres columnas con los pedidos más antiguos primero y enlace a cada uno: por empacar, por entregar (dice si falta domiciliario) y por cobrar o cerrar.
+  - El domiciliario ve sus entregas pendientes.
+  - Los productos por agotar solo se muestran a quien vende o maneja inventario o productos.
+  - Usa `/api/pedidos?fase=CURSO` y `/api/entregas`, que ya existían.
+- **Detalle del pedido** ([ventas.js](public/js/vistas/ventas.js)):
+  - Barra de fases: 4 pasos a domicilio, 3 en tienda.
+  - Recuadro "Siguiente paso" con un solo botón principal y una frase de ayuda. Los demás cambios (p. ej. cancelar) quedan como "Otras acciones".
+  - "Marcar pagado" ya no se ofrece con saldo. Cuando un pago cubre el saldo, el aviso dice "márcalo como pagado".
+- **Nuevo pedido**:
+  - Búsqueda de cliente por nombre, documento o teléfono.
+  - "＋ Cliente nuevo" abre el mismo formulario de Clientes (`nuevoRegistro` exportado de [maestros.js](public/js/vistas/maestros.js)) y deja elegido al cliente creado.
+  - Se quitó el texto viejo "gestión de clientes diferida".
+- **Aviso al salir con un pedido a medio armar**: guardia de salida (`salida` en [util.js](public/js/util.js), consultada por [app.js](public/js/app.js)). Pregunta antes de cambiar de pantalla, antes de "Salir" y al cerrar la pestaña.
+- **Sin jerga en las pantallas**:
+  - Se quitaron los nombres de paquetes (`pkg_*`), "bcrypt", UTL_FILE, DBMS_UTILITY, "transacción autónoma" y "log plano".
+  - Auditoría muestra Creó/Modificó/Eliminó y nombres de tabla legibles. Los filtros siguen enviando el valor real.
+  - Los códigos ORA se conservan. La pantalla "Capa de objetos" sigue siendo técnica a propósito.
+- **Reportes legibles** ([reportes.js](public/js/vistas/reportes.js)):
+  - Encabezados en español y las columnas útiles primero.
+  - Fase y tipo de entrega en palabras.
+  - KPIs de entregas y efectivo en el reporte de domiciliarios.
+  - `tablaDinamica` acepta `orden`, `etiqueta`, `formato` y `vacioT/vacioS`. Una columna nueva del cursor aparece al final, no se pierde.
+- **Mensajes vacíos que dicen qué hacer** en pedidos, pagos, compras, kardex, usuarios, catálogo de errores, recibos y Nuevo pedido sin productos.
+
+#### Decisiones tomadas (con el usuario)
+- **Los 7 puntos, en ese orden** (Camila Loaiza).
+- **Sin tocar la base**: todo sale de endpoints existentes. La base sigue validando las transiciones; `siguientePaso` solo sugiere.
+- El aviso de salida usa el diálogo nativo del navegador (`confirm`), porque el router por hash necesita una respuesta inmediata.
+
+#### ⏳ Diferido — NO perder
+- ⏳ **Recorrido visual de la 1.4 en el navegador** — la revisión se hizo leyendo el código y con pruebas. Camila Loaiza debe recorrer Inicio con los tres perfiles, el detalle de un pedido en cada fase y Nuevo pedido con "＋ Cliente nuevo". Retomar antes de dar por cerradas 1.1–1.4.
+- ⏳ **Filtro de fase al entrar desde la bandeja** — "Ver los N" lleva a la lista general de Pedidos sin pre-filtrar por fase, porque el router no pasa parámetros. Retomar si la bandeja suele pasar de 5 pedidos por columna.
+- ~~⏳ Usabilidad: la interfaz "no es tan intuitiva" (1.1)~~ → atendido en esta iteración, salvo el recorrido visual.
+
+#### Verificación end-to-end
+- Los 7 módulos del frontend cargan sin errores de importación y `/js/flujo.js` se sirve bien.
+- En el esquema de prueba no hay pedidos en curso: la bandeja vacía queda pendiente de verla en el recorrido visual.
+
+#### Tests
+Suite final: **114 tests** = 77 unitarios (69 + 8 de [tests/unit/flujo.test.js](tests/unit/flujo.test.js): bandeja, pasos, siguiente paso incluido el caso -20019, encabezados) + 37 de integración (sin cambios).
 
 ---

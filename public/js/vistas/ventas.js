@@ -5,24 +5,38 @@
  * Notas:
  *  - Los totales que se ven al armar el pedido son un ESTIMADO para el vendedor; el total
  *    real lo calcula la base (triggers de PEDIDOS) y es el que se muestra al guardar.
- *  - Los botones de fase son solo las transiciones que pkg_pedidos.fn_transicion_valida
- *    permite desde la fase actual. ENTREGADO no es un botón de fase: se llega registrando la
- *    entrega (pkg_pedidos.sp_registrar_entrega).
+ *  - Detalle del pedido (1.4): barra de fases + "Siguiente paso" (flujo.js) como botón principal;
+ *    las demás transiciones que la base permite (fn_transicion_valida) quedan como secundarias.
+ *    ENTREGADO no es un botón de fase: se llega registrando la entrega. "Marcar pagado" solo
+ *    se ofrece con saldo 0.
  *  - Recibos: misma presentación del prototipo (tiquete + copiar para WhatsApp + imprimir),
  *    con los datos de VW_RECIBO_CLIENTE / VW_RECIBO_DOMICILIARIO.
  */
-import { esc, m, fFecha, cab, vacio, tabla, faseBadge, toast, modal, cerrarModal, confirmar, imprimir, copiar, cargando, opciones, datosForm, tabs, cap } from '../util.js';
+import { esc, m, fFecha, cab, vacio, tabla, faseBadge, toast, modal, cerrarModal, confirmar, imprimir, copiar, cargando, opciones, datosForm, tabs, cap, salida } from '../util.js';
 import { api, mostrarError, htmlError } from '../api.js';
+import { pasosPedido, siguientePaso } from '../flujo.js';
+import { nuevoRegistro } from './maestros.js';
 
 const NEGOCIO = { nombre: 'Candy Line', direccion: 'Barrio Aranjuez, Medellín' };
 const VERBO = { EMPACADO: 'Marcar empacado', PAGADO: 'Marcar pagado', CANCELADO: 'Cancelar pedido' };
 
 /* ================= Nuevo pedido ================= */
-export async function vNuevoPedido(main, { ir }) {
+export async function vNuevoPedido(main, { ir, tiene }) {
   main.innerHTML = cargando();
-  const [prods, clientes, zonas, domis] = await Promise.all(['productos', 'clientes', 'zonas', 'domiciliarios'].map(c => api.get('/catalogos/' + c)));
+  const [prods, clientesIni, zonas, domis] = await Promise.all(['productos', 'clientes', 'zonas', 'domiciliarios'].map(c => api.get('/catalogos/' + c)));
+  let clientes = clientesIni;
   const v = { cliente_id: '', items: [], descuento: 0, precio_extra: 0, concepto_extra: '', es_domicilio: false, domiciliario_id: domis.length === 1 ? domis[0].id : '', zona_id: '', direccion: '' };
   let q = '';
+  let qCli = '';
+  const creaClientes = tiene('CLIENTES_GESTIONAR');
+  // Avisar antes de salir si hay productos cargados sin registrar (guardia del router).
+  salida.guardia = () => (v.items.length ? 'El pedido tiene productos sin registrar. ¿Salir y descartarlo?' : null);
+  /** Opciones del cliente filtradas por la búsqueda; el elegido siempre queda en la lista. */
+  const opcionesCliente = () => {
+    const vis = clientes.filter(c => String(c.id) === String(v.cliente_id)
+      || !qCli || `${c.nombre} ${c.documento} ${c.telefono ?? ''}`.toLowerCase().includes(qCli));
+    return opciones(vis, v.cliente_id, c => `${c.nombre} · ${c.documento}`, vis.length ? 'Elige…' : 'Ningún cliente coincide');
+  };
   const prod = id => prods.find(p => p.id === id);
   const estimado = () => {
     const sub = v.items.reduce((s, i) => s + prod(i.producto_id).precio_venta * i.cantidad, 0);
@@ -32,6 +46,7 @@ export async function vNuevoPedido(main, { ir }) {
 
   const grid = () => {
     const ps = prods.filter(p => !q || `${p.nombre} ${p.categoria} ${p.codigo}`.toLowerCase().includes(q));
+    if (!prods.length) return vacio('No hay productos para vender.', 'Créalos en Productos y cárgales existencia con una compra.');
     if (!ps.length) return vacio('Ningún producto coincide.', 'Prueba con otra palabra.');
     return `<div class="prod-grid">${ps.map(p => {
       const en = v.items.find(i => i.producto_id === p.id)?.cantidad || 0, disp = p.existencia_actual - en;
@@ -44,8 +59,12 @@ export async function vNuevoPedido(main, { ir }) {
   const resumen = () => {
     const t = estimado(), cli = clientes.find(c => String(c.id) === String(v.cliente_id));
     return `<h2 class="res-t">Pedido nuevo</h2>
-    <div class="field"><label for="v-cli">Cliente <i>*</i></label><select id="v-cli" data-v="cliente_id">${opciones(clientes, v.cliente_id, c => `${c.nombre} · ${c.documento}`)}</select>
-      ${cli ? `<small>${esc(cli.direccion || 'Sin dirección registrada')}</small>` : clientes.length ? '' : '<small>No hay clientes. La gestión de clientes está diferida en esta iteración.</small>'}</div>
+    <div class="field"><label for="v-cli">Cliente <i>*</i></label>
+      ${clientes.length ? `<input type="search" id="v-cli-q" value="${esc(qCli)}" placeholder="Buscar por nombre, documento o teléfono…" aria-label="Buscar cliente">` : ''}
+      <select id="v-cli" data-v="cliente_id">${opcionesCliente()}</select>
+      ${cli ? `<small>${esc(cli.direccion || 'Sin dirección registrada')}</small>`
+        : clientes.length ? '' : `<small>Todavía no hay clientes. ${creaClientes ? 'Crea el primero con “＋ Cliente nuevo”.' : 'Pide al administrador que los registre.'}</small>`}
+      ${creaClientes ? '<button type="button" class="btn sm ghost" data-a="cliente-nuevo">＋ Cliente nuevo</button>' : ''}</div>
     <div class="items">${v.items.length ? v.items.map((it, i) => {
       const p = prod(it.producto_id);
       return `<div class="item"><div><b>${esc(p.nombre)}</b><small>${m(p.precio_venta)} c/u</small></div>
@@ -82,6 +101,7 @@ export async function vNuevoPedido(main, { ir }) {
 
   main.oninput = e => {
     if (e.target.id === 'q-venta') { q = e.target.value.toLowerCase().trim(); main.querySelector('#lista-venta').innerHTML = grid(); return; }
+    if (e.target.id === 'v-cli-q') { qCli = e.target.value.toLowerCase().trim(); main.querySelector('#v-cli').innerHTML = opcionesCliente(); return; }
     const k = e.target.dataset.v;
     if (k === 'descuento' || k === 'precio_extra') { v[k] = Math.max(0, Number(e.target.value) || 0); }
     else if (k === 'concepto_extra' || k === 'direccion') v[k] = e.target.value;
@@ -99,6 +119,15 @@ export async function vNuevoPedido(main, { ir }) {
   };
   main.onclick = async e => {
     const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'cliente-nuevo') {
+      // Alta con el mismo formulario de la pantalla Clientes; al crear queda elegido aquí.
+      nuevoRegistro('clientes', async r => {
+        try { clientes = await api.get('/catalogos/clientes'); } catch (err) { return mostrarError(err); }
+        v.cliente_id = String(r.id); qCli = '';
+        v.zona_id = clientes.find(c => String(c.id) === v.cliente_id)?.zona_id ?? v.zona_id;
+        main.querySelector('#venta-res').innerHTML = resumen();
+      });
+    }
     if (b.dataset.a === 'add') {
       const id = +b.dataset.id, it = v.items.find(i => i.producto_id === id);
       if (it) it.cantidad++; else v.items.push({ producto_id: id, cantidad: 1 });
@@ -118,6 +147,7 @@ export async function vNuevoPedido(main, { ir }) {
           productos: v.items,
           domicilio: v.es_domicilio ? { domiciliario_id: v.domiciliario_id, zona_id: v.zona_id, direccion: v.direccion } : undefined,
         });
+        salida.guardia = null;
         toast('Pedido registrado. El inventario ya se descontó.');
         ir(`/pedidos/${r.pedido_id}`);
       } catch (err) { main.querySelector('#v-err').innerHTML = htmlError(err); b.disabled = false; }
@@ -162,19 +192,29 @@ async function vDetallePedido(main, ctx, id) {
   const recargar = () => vDetallePedido(main, ctx, id);
   const accion = async (fn, ok) => { try { await fn(); if (ok) toast(ok); cerrarModal(); recargar(); } catch (e) { mostrarError(e); } };
 
-  const botonesFase = d.transiciones.filter(t => t !== 'ENTREGADO').map(t =>
-    `<button class="btn${t === 'CANCELADO' ? ' ghost danger' : ''}" data-a="fase" data-f="${t}">${VERBO[t] || 'Pasar a ' + cap(t)}</button>`).join('')
-    + (d.transiciones.includes('ENTREGADO') && ctx.tiene('ENTREGAS_REGISTRAR') ? '<button class="btn" data-a="entrega">Registrar entrega</button>' : '');
+  // Paso sugerido (flujo.js) como botón principal; el resto de cambios posibles, como secundarios.
+  // "Marcar pagado" nunca se ofrece con saldo: la base lo rechazaría (ORA-20019).
+  const sig = abierto ? siguientePaso(p, d.transiciones, ctx.tiene) : null;
+  const botonDe = (s, clase = 'btn') => (s.accion === 'fase' ? `<button class="${clase}" data-a="fase" data-f="${s.fase}">${s.etiqueta}</button>`
+    : `<button class="${clase}" data-a="${s.accion}">${s.etiqueta}</button>`);
+  const otros = d.transiciones
+    .filter(t => t !== 'ENTREGADO' && !(t === 'PAGADO' && p.saldo > 0) && !(sig?.accion === 'fase' && sig.fase === t))
+    .map(t => `<button class="btn ghost${t === 'CANCELADO' ? ' danger' : ''}" data-a="fase" data-f="${t}">${VERBO[t] || 'Pasar a ' + cap(t)}</button>`).join('');
+  const ayudaSig = { EMPACADO: 'cuando el pedido esté alistado.', entrega: 'cuando el domiciliario lo haya llevado.',
+    pago: `falta cobrar ${m(p.saldo)}.`, PAGADO: 'ya no debe nada; ciérralo como pagado.' };
+  const barra = `<ol class="fases-barra${p.fase === 'CANCELADO' ? ' cancelado' : ''}" aria-label="Fases del pedido">${pasosPedido(p).map(x =>
+    `<li class="${x.estado}"${x.estado === 'actual' ? ' aria-current="step"' : ''}>${x.etiqueta}</li>`).join('')}</ol>`;
 
-  main.innerHTML = `${cab(`Pedido ${esc(p.codigo)}`, `${esc(p.cliente)} · ${fFecha(p.fecha_pedido)} · vendió ${esc(p.vendedor)}`,
+  main.innerHTML = `${cab(`Pedido ${esc(p.codigo)}`, `${esc(p.cliente)} · ${fFecha(p.fecha_pedido)} · vendió ${esc(p.vendedor)} · ${p.tipo_entrega === 'DOMICILIO' ? 'a domicilio' : 'recoge en tienda'}`,
     `<a class="btn ghost" href="#/pedidos">← Pedidos</a>${ctx.tiene('RECIBOS_GENERAR') ? `<button class="btn ghost" data-a="recibo">Recibo</button>` : ''}`)}
+  ${p.fase === 'CANCELADO' ? `<p class="aviso">Este pedido fue cancelado; sus productos volvieron al inventario.</p>` : barra}
+  ${sig ? `<div class="siguiente"><b>Siguiente paso:</b>${botonDe(sig)}<span>${ayudaSig[sig.fase ?? sig.accion] || ''}</span></div>` : ''}
   <div class="kpis">
-    <div class="kpi k-lila"><span>Fase</span><b>${faseBadge(p.fase)}</b><small>${p.tipo_entrega === 'DOMICILIO' ? 'Domicilio' : 'Recoge en tienda'}</small></div>
     <div class="kpi k-limon"><span>Total</span><b>${m(p.total)}</b><small>subtotal ${m(p.subtotal)}</small></div>
     <div class="kpi k-menta"><span>Pagado</span><b>${m(p.total_pagado)}</b></div>
     <div class="kpi k-chicle"><span>Saldo</span><b>${m(p.saldo)}</b></div>
   </div>
-  ${abierto ? `<div class="acciones-fase">${botonesFase || '<span class="muted">No hay cambios de fase disponibles desde aquí.</span>'}</div>` : ''}
+  ${abierto && otros ? `<div class="acciones-fase"><span class="muted">Otras acciones:</span>${otros}</div>` : ''}
   <div class="dos">
     <section class="card"><h2>Productos</h2>
       ${tabla([
@@ -183,7 +223,7 @@ async function vDetallePedido(main, ctx, id) {
         { l: 'Precio', n: 1, v: x => m(x.precio_unitario) },
         { l: 'Subtotal', n: 1, v: x => m(x.subtotal) },
         ...(enPedido ? [{ l: '', n: 1, v: x => `<button class="btn sm ghost danger" data-a="quitar" data-p="${x.producto_id}">Quitar</button>` }] : []),
-      ], d.productos, { vacioT: 'Sin productos.' })}
+      ], d.productos, { vacioT: 'El pedido no tiene productos.', vacioS: 'Agrégalos con “＋ Agregar producto”.' })}
       ${enPedido ? '<div class="botones"><button class="btn sm ghost" data-a="agregar">＋ Agregar producto</button></div>' : ''}
     </section>
     <section class="card"><h2>Cargos y domicilio</h2>
@@ -200,7 +240,7 @@ async function vDetallePedido(main, ctx, id) {
       ${tabla([
         { l: 'Fecha', v: x => fFecha(x.fecha_cre) }, { l: 'Método', v: x => esc(x.metodo) },
         { l: 'Referencia', v: x => esc(x.referencia || '—') }, { l: 'Valor', n: 1, v: x => m(x.valor) },
-      ], d.pagos, { vacioT: 'Sin pagos.' })}
+      ], d.pagos, { vacioT: 'Todavía no tiene pagos.', vacioS: 'Cuando el cliente pague, usa “Registrar pago”.' })}
       ${abierto && p.saldo > 0 ? '<div class="botones"><button class="btn sm" data-a="pago">Registrar pago</button></div>' : ''}
     </section>
     <section class="card"><h2>Historial de fases</h2>
@@ -256,11 +296,13 @@ function formModal(titulo, campos, enviar, despues, boton = 'Guardar') {
 }
 
 function modalPago(p, metodos, despues) {
+  let cubrioSaldo = false;
   formModal(`Registrar pago · ${esc(p.codigo)}`, `<p class="full">Saldo pendiente: <b>${m(p.saldo)}</b></p>
     <div class="field"><label for="pg-m">Método</label><select id="pg-m" name="metodo_pago_id" required>${opciones(metodos, metodos[0]?.id)}</select></div>
     <div class="field"><label for="pg-v">Valor</label><input id="pg-v" name="valor" type="number" min="1" value="${p.saldo}" required></div>
     <div class="field full"><label for="pg-r">Referencia (opcional)</label><input id="pg-r" name="referencia" placeholder="N.º de transferencia"></div>`,
-  datos => api.post(`/pedidos/${p.pedido_id}/pagos`, datos), () => { toast('Pago registrado.'); despues(); }, 'Registrar pago');
+  datos => api.post(`/pedidos/${p.pedido_id}/pagos`, datos).then(() => { cubrioSaldo = Number(datos.valor) >= Number(p.saldo); }),
+  () => { toast(cubrioSaldo ? 'Pago registrado. Ya no debe nada: márcalo como pagado.' : 'Pago registrado.'); despues(); }, 'Registrar pago');
 }
 
 function modalEntrega(p, despues) {
@@ -286,7 +328,7 @@ export async function vPagos(main) {
     { l: 'Saldo', n: 1, v: p => (p.saldo > 0 ? `<span class="stock bajo">${m(p.saldo)}</span>` : m(0)) },
     { l: '', n: 1, v: p => (p.saldo > 0 ? `<button class="btn sm" data-a="pago" data-id="${p.pedido_id}">Registrar pago</button>`
       : `<button class="btn sm ghost" data-a="pagado" data-id="${p.pedido_id}">Marcar pagado</button>`) },
-  ], ps, { vacioT: 'No hay pedidos abiertos.' })}`;
+  ], ps, { vacioT: 'No hay nada por cobrar.', vacioS: 'Aquí aparecen los pedidos abiertos con saldo, y los que ya pagaron pero falta cerrar.' })}`;
   main.onclick = async e => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const p = ps.find(x => String(x.pedido_id) === b.dataset.id);
@@ -317,7 +359,7 @@ export async function vEntregas(main) {
     { l: 'Código', v: x => `<b>${esc(x.codigo)}</b>` }, { l: 'Cliente', v: x => esc(x.cliente) },
     { l: 'Domiciliario', v: x => esc(x.domiciliario) }, { l: 'Entregado', v: x => fFecha(x.fecha_entrega) },
     { l: 'Efectivo', n: 1, v: x => m(x.efectivo_recaudado) }, { l: 'Fase', v: x => faseBadge(x.fase) },
-  ], entregadas, { vacioT: 'Aún no hay entregas.' })}</section>`;
+  ], entregadas, { vacioT: 'Aún no hay entregas registradas.' })}</section>`;
   main.onclick = e => {
     const b = e.target.closest('[data-a="entregar"]'); if (!b) return;
     const r = pendientes.find(x => String(x.pedido_id) === b.dataset.id);
@@ -335,7 +377,7 @@ export async function vRecibos(main) {
     { l: 'Cliente', v: p => esc(p.cliente) }, { l: 'Total', n: 1, v: p => m(p.total) },
     { l: 'Fase', v: p => faseBadge(p.fase) },
     { l: '', n: 1, v: p => `<button class="btn sm ghost" data-a="recibo" data-id="${p.pedido_id}" data-dom="${p.tipo_entrega === 'DOMICILIO' ? 1 : 0}">Ver recibo</button>` },
-  ], ps, { vacioT: 'Aún no hay pedidos.' })}`;
+  ], ps, { vacioT: 'Aún no hay pedidos.', vacioS: 'El recibo de cada pedido aparece aquí cuando se registra.' })}`;
   main.onclick = e => { const b = e.target.closest('[data-a="recibo"]'); if (b) verRecibo(+b.dataset.id, 'cliente', b.dataset.dom === '1'); };
 }
 

@@ -1,53 +1,93 @@
 /*
- * vistas/inventario.js — Pantallas: Inicio, Productos (solo lectura), Compras, Ajustes y Kardex.
+ * vistas/inventario.js — Pantallas: Inicio, Productos (editable, vía maestros.js), Compras, Ajustes y Kardex.
  *
  * Uso: app.js llama vX(main, ctx) según la ruta del menú.
+ *   Inicio es la bandeja del día según el perfil: quien vende ve qué pedidos esperan empaque,
+ *   entrega o cobro (clasificarBandeja de flujo.js); el domiciliario, sus entregas pendientes;
+ *   quien vende o maneja inventario, los productos por agotar.
  * Notas: no hay validaciones de negocio aquí; la base responde con ORA-200xx y se muestra
  *   el código en pantalla (p. ej. un ajuste negativo → ORA-20014).
  */
-import { esc, m, fFecha, cab, kpi, tabla, stockBadge, toast, cargando, opciones, datosForm, hoy, primeroDeMes } from '../util.js';
+import { esc, m, fFecha, cab, kpi, vacio, tabla, stockBadge, toast, cargando, opciones, datosForm, hoy, primeroDeMes } from '../util.js';
 import { api, mostrarError, htmlError } from '../api.js';
+import { clasificarBandeja } from '../flujo.js';
+import { vista } from './maestros.js';
 
-/* ---------- Inicio ---------- */
+/* ---------- Inicio: bandeja del día (iteración 1.4) ---------- */
+const MAX_BANDEJA = 5;
+/** Una columna de la bandeja: cuántos hay, los más antiguos y a dónde ir para verlos todos. */
+function columnaBandeja(titulo, ayuda, lista, color, verTodos, linea) {
+  return `<section class="card bandeja-col k-${color}">
+    <h2><span class="bandeja-n">${lista.length}</span> ${titulo}</h2><p class="ayuda">${ayuda}</p>
+    ${lista.length ? `<ul class="bandeja-lista">${lista.slice(0, MAX_BANDEJA).map(linea).join('')}</ul>
+      ${lista.length > MAX_BANDEJA ? `<a class="btn sm ghost" href="${verTodos}">Ver los ${lista.length}</a>` : ''}`
+      : '<p class="bandeja-vacia">Nada pendiente aquí.</p>'}
+  </section>`;
+}
+const lineaPedido = (extra = () => '') => p => `<li><a href="#/pedidos/${p.pedido_id}"><b>${esc(p.codigo)}</b> · ${esc(p.cliente)}</a>
+  <small>${fFecha(p.fecha_pedido)}${extra(p)}</small></li>`;
+
 export async function vInicio(main, { sesion, tiene }) {
   main.innerHTML = cargando();
-  const bajos = await api.get('/inicio');
+  const vende = tiene('VENTAS_REGISTRAR');
+  const entrega = tiene('ENTREGAS_REGISTRAR');
+  const veStock = vende || tiene('INVENTARIO_GESTIONAR') || tiene('PRODUCTOS_GESTIONAR');
+  const [bajos, enCurso, entregas] = await Promise.all([
+    veStock ? api.get('/inicio') : [],
+    vende ? api.get('/pedidos?fase=CURSO') : [],
+    entrega && !vende ? api.get('/entregas') : null,
+  ]);
   const agotados = bajos.filter(p => p.estado_stock === 'AGOTADO').length;
   const fl = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
-  main.innerHTML = `${cab(`Hola, ${esc(sesion.usuario?.nombre)}`, esc(fl.charAt(0).toUpperCase() + fl.slice(1)),
-    tiene('VENTAS_REGISTRAR') ? '<a class="btn" href="#/pedidos/nuevo">＋ Nuevo pedido</a>' : '')}
-  <div class="kpis">
-    ${kpi('Por agotarse', bajos.length - agotados, 'en el mínimo o debajo', 'limon')}
-    ${kpi('Agotados', agotados, 'sin existencia', 'chicle')}
-    ${kpi('Perfil', esc(sesion.usuario?.perfil), esc(sesion.usuario?.correo), 'lila')}
-  </div>
-  <section class="card"><h2>Productos por agotar</h2>
+
+  let trabajo = '';
+  if (vende) {
+    const b = clasificarBandeja(enCurso);
+    trabajo = `<div class="bandeja">
+      ${columnaBandeja('por empacar', 'Pedidos recién tomados. Alístalos y márcalos empacados.', b.porEmpacar, 'limon', '#/pedidos', lineaPedido())}
+      ${columnaBandeja('por entregar', 'Empacados que esperan al domiciliario.', b.porEntregar, 'lila', entrega ? '#/entregas' : '#/pedidos',
+        lineaPedido(p => (p.domiciliario ? ` · lo lleva ${esc(p.domiciliario)}` : ' · <b>sin domiciliario</b>')))}
+      ${columnaBandeja('por cobrar o cerrar', 'Con saldo pendiente, o ya pagados pero sin marcar como pagados.', b.porCobrar, 'chicle', '#/pagos',
+        lineaPedido(p => (p.saldo > 0 ? ` · debe ${m(p.saldo)}` : ' · listo para marcar pagado')))}
+    </div>`;
+  } else if (entregas) {
+    trabajo = `<div class="bandeja">${columnaBandeja('entregas pendientes', 'Pedidos empacados para llevar. Al entregar, registra el efectivo que recibiste.',
+      entregas.pendientes, 'lila', '#/entregas',
+      r => `<li><a href="#/entregas"><b>${esc(r.codigo)}</b> · ${esc(r.cliente)}</a><small>${esc(r.direccion_entrega || '')} · recibir ${m(r.valor_a_recaudar)}</small></li>`)}</div>`;
+  }
+
+  const stock = veStock ? `<section class="card"><h2>Productos por agotar</h2>
     ${tabla([
       { l: 'Producto', v: p => `<b>${esc(p.producto)}</b> <span class="muted mono">${esc(p.codigo)}</span>` },
       { l: 'Categoría', v: p => esc(p.categoria) },
       { l: 'Existencia', n: 1, v: p => stockBadge(p.estado_stock, `${p.existencia_actual} / mín. ${p.existencia_minima}`) },
       { l: 'Comprar a', v: p => esc(p.proveedores || '—') },
-    ], bajos, { vacioT: 'Todo tiene existencia suficiente.' })}
+    ], bajos, { vacioT: 'Todo tiene existencia suficiente.', vacioS: 'Aquí aparecen los productos que llegan a su existencia mínima.' })}
     ${tiene('INVENTARIO_GESTIONAR') && bajos.length ? '<div class="botones"><a class="btn sm" href="#/compras">Registrar compra</a></div>' : ''}
-  </section>`;
+  </section>` : '';
+
+  main.innerHTML = `${cab(`Hola, ${esc(sesion.usuario?.nombre)}`, esc(fl.charAt(0).toUpperCase() + fl.slice(1)),
+    vende ? '<a class="btn" href="#/pedidos/nuevo">＋ Nuevo pedido</a>' : '')}
+  ${trabajo}
+  ${veStock && bajos.length ? `<div class="kpis">
+    ${kpi('Por agotarse', bajos.length - agotados, 'en el mínimo o debajo', 'limon')}
+    ${kpi('Agotados', agotados, 'sin existencia', 'chicle')}
+  </div>` : ''}
+  ${stock}
+  ${!trabajo && !stock ? vacio('Bienvenido.', 'Usa el menú de la izquierda para ir a tus pantallas.') : ''}`;
 }
 
-/* ---------- Productos (solo lectura) ---------- */
-export async function vProductos(main) {
-  main.innerHTML = cargando();
-  const ps = await api.get('/productos');
-  main.innerHTML = `${cab('Productos', 'Catálogo con ganancia y estado calculados por los métodos de la capa de objetos (fn_ganancia, fn_estado_stock). Solo lectura en esta iteración.')}
-  ${tabla([
-    { l: 'Producto', v: p => `<b>${esc(p.nombre)}</b><br><span class="muted mono">${esc(p.codigo)}</span>${p.activo ? '' : ' <span class="chip">inactivo</span>'}` },
+/* ---------- Productos (maestro editable desde la iteración 1.2) ---------- */
+export const vProductos = vista('productos', {
+  columnas: [
+    { l: 'Producto', v: p => `<b>${esc(p.nombre)}</b>${p.activo === 0 ? ' <span class="chip inactivo">Inactivo</span>' : ''}<br><span class="muted mono">${esc(p.codigo)}</span>` },
     { l: 'Categoría', v: p => esc(p.categoria) },
-    { l: 'Unidad', v: p => esc(p.unidad) },
-    { l: 'Compra', n: 1, v: p => m(p.precio_compra) },
     { l: 'Venta', n: 1, v: p => m(p.precio_venta) },
-    { l: 'Ganancia', n: 1, v: p => m(p.ganancia) },
+    { l: 'Ganancia', n: 1, v: p => `${m(p.ganancia)}<br><span class="muted">compra ${m(p.precio_compra)}</span>` },
     { l: 'Existencia', n: 1, v: p => stockBadge(p.estado, `${p.existencia_actual} ${p.abreviatura || ''}`) },
-    { l: 'Proveedores', v: p => esc(p.proveedores || '—') },
-  ], ps, { vacioT: 'No hay productos registrados.' })}`;
-}
+    { l: 'Proveedores', v: p => esc(p.proveedores_texto || '—') },
+  ],
+});
 
 /* ---------- Compras ---------- */
 export async function vCompras(main) {
@@ -67,7 +107,7 @@ export async function vCompras(main) {
     main.querySelector('#c-total').textContent = m(total());
   };
 
-  main.innerHTML = `${cab('Compras', 'Cada compra suma existencia (pkg_inventario.sp_agregar_producto_compra) y actualiza el precio de compra.')}
+  main.innerHTML = `${cab('Compras', 'Cada compra suma existencia a los productos y actualiza su precio de compra.')}
   <section class="card"><h2>Nueva compra</h2>
     <form id="f-compra" class="form">
       <div class="field"><label for="c-prov">Proveedor <i>*</i></label><select id="c-prov" name="proveedor_id" required>${opciones(provs, '')}</select></div>
@@ -84,7 +124,7 @@ export async function vCompras(main) {
     { l: 'Registró', v: c => esc(c.usuario) },
     { l: 'Líneas', n: 1, v: c => c.lineas },
     { l: 'Total', n: 1, v: c => m(c.total) },
-  ], compras, { vacioT: 'Aún no hay compras.' })}</section>`;
+  ], compras, { vacioT: 'Aún no hay compras.', vacioS: 'Registra la primera con el formulario de arriba; la existencia sube sola.' })}</section>`;
   pintarLineas();
 
   main.oninput = e => {
@@ -167,7 +207,7 @@ export async function vKardex(main) {
         { l: 'Después', n: 1, v: x => x.existencia_nueva },
         { l: 'Documento', v: x => esc(x.pedido || x.compra || '—') },
         { l: 'Usuario', v: x => esc(x.usuario) },
-      ], movs, { vacioT: 'Sin movimientos en ese rango.' });
+      ], movs, { vacioT: 'Sin movimientos en ese rango.', vacioS: 'Prueba con otras fechas u otro producto.' });
     } catch (e) { mostrarError(e); }
   };
   main.querySelector('#f-kardex').onsubmit = ev => { ev.preventDefault(); cargar(datosForm(ev.target)); };

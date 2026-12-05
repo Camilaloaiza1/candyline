@@ -70,3 +70,8 @@ test('cualquier otro error desconocido responde 500 "Error interno"', () => {
   assert.equal(r.estado, 500);
   assert.deepEqual(r.cuerpo, { mensaje: 'Error interno' });
 });
+
+test('un error de la aplicación con código ORA lo conserva en el cuerpo', () => {
+  const e = Object.assign(new Error('Ya existe un registro con ese valor (Nombre)'), { estado: 422, codigo: -1 });
+  assert.deepEqual(traducirError(e), { estado: 422, cuerpo: { codigo: -1, mensaje: 'Ya existe un registro con ese valor (Nombre)' } });
+});
