@@ -13,7 +13,8 @@
     "test": "node --test \"tests/unit/*.test.js\"",
     "test:integracion": "node --test --test-concurrency=1 \"tests/integracion/*.test.js\"",
     "bd:prueba:crear": "node scripts/bd-prueba.js crear",
-    "bd:prueba:borrar": "node scripts/bd-prueba.js borrar"
+    "bd:prueba:borrar": "node scripts/bd-prueba.js borrar",
+    "bd:aplicar": "node scripts/aplicar-sql.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
