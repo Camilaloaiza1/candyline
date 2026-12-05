@@ -65,6 +65,7 @@ Oracle FREE  C##CANDYLINE
 | 1.3 | Seguridad: usuarios (clave bcrypt), roles, perfiles y permisos, menú | 🔨 Lista (106 tests); `sql/03` aplicado en `C##CANDYLINE` (2026-12-04) |
 | 1.4 | Repaso de usabilidad: bandeja del día, siguiente paso del pedido, cliente nuevo en el pedido, sin jerga | 🔨 Lista (114 tests), solo frontend |
 | 1.5 | Cierre de interfaz: filtro de fase desde la bandeja y último precio por proveedor | 🔨 Lista (116 tests), solo frontend y lecturas |
+| 1.6 | Scripts maestros de la base versionados en `bd/` + generador del instalador | 🔨 Lista (118 tests) |
 
 ## Bitácora de iteraciones
 
@@ -302,5 +303,43 @@ Suite final: **114 tests** = 77 unitarios (69 + 8 de [tests/unit/flujo.test.js](
 
 #### Tests
 Suite final: **116 tests** = 78 unitarios (77 + 1: `faseDeEnlace`) + 38 de integración (37 + 1: el precio aparece tras una compra y es `null` antes).
+
+---
+
+### Iteración 1.6 — Scripts maestros de la base versionados en el repo
+
+| | |
+|---|---|
+| **Fecha** | 2026-12-05 |
+| **Estado** | 🔨 Lista: 118 tests en verde. Sin cambios en la base. |
+| **Objetivo** | El instalador `CANDYLINE_instalacion_completa.sql` que Camila Loaiza tenía en Descargas estaba **viejo**: se generó el 2026-12-04 a las 20:45, antes de agregar `PKG_USUARIOS`, y en una máquina nueva las pantallas de usuarios fallarían. La causa de fondo es que los maestros vivían solo en `~/recursos_temporales`, sin versión. |
+
+#### Qué se hizo
+- Carpeta nueva [bd/](bd/) con los maestros:
+  - [CANDYLINE_script_completo.sql](bd/CANDYLINE_script_completo.sql)
+  - [CANDYLINE_datos_iniciales.sql](bd/CANDYLINE_datos_iniciales.sql)
+  - [CANDYLINE_LEEME.md](bd/CANDYLINE_LEEME.md)
+  - el generador [generar-instalacion.sh](bd/generar-instalacion.sh)
+- `npm run bd:instalador` genera el instalador único en `~/recursos_temporales/` (es un archivo generado, no va al repo). Sale idéntico al anterior salvo la línea de cabecera, y ahora sí trae `PKG_USUARIOS` y espera 8 paquetes.
+- [src/config.js](src/config.js): sin `RUTA_SCRIPTS_BD`, `npm run bd:prueba:crear` lee los maestros de `bd/`. En [.env.example](.env.example) la variable quedó como opcional.
+- El LEEME explica el comando nuevo y advierte del instalador viejo.
+
+#### Decisiones tomadas (con el usuario)
+- **Versionar los scripts** (Camila Loaiza, opción recomendada).
+- **La copia buena es `bd/`**. Las de `~/recursos_temporales` (incluidos los respaldos `*_ANTES_*`) quedan como historial y no se vuelven a editar.
+
+#### Problemas encontrados y solución
+- **"No veo en la base los cambios de la interfaz"** (Camila Loaiza):
+  - Causa: la app que estaba abierta en `localhost:3000` era la que Claude dejó en **modo prueba** (`--prueba`), que escribe en `C##CANDYLINE_PRUEBA_WEB` y no en `C##CANDYLINE`. Además, 1.4 y 1.5 solo cambiaron pantallas: no crean nada en la base hasta que se usan.
+  - Solución: se reinició la app contra la base real (`npm start`, sin "MODO PRUEBA").
+  - Regla desde ahora: tras verificar en modo prueba, dejar la app en modo real o apagada, y decir siempre en cuál quedó.
+- **Instalador viejo en Descargas** → resuelto con esta iteración (ver Objetivo).
+
+#### ⏳ Diferido — NO perder
+- ⏳ **Quitar `RUTA_SCRIPTS_BD` del `.env` de Camila Loaiza** — hoy apunta a `~/recursos_temporales` y tiene prioridad sobre `bd/`. Lo edita ella, porque el `.env` tiene su clave. Mientras no se quite, `bd:prueba:crear` usa las copias viejas.
+- ⏳ **Reemplazar o borrar el instalador viejo de Descargas** — lo decide Camila Loaiza. El bueno está en `~/recursos_temporales/CANDYLINE_instalacion_completa.sql`.
+
+#### Tests
+Suite final: **118 tests** = 80 unitarios (78 + 2 de [tests/unit/config.test.js](tests/unit/config.test.js): ruta por defecto `bd/` y presencia de los maestros) + 38 de integración (sin cambios).
 
 ---

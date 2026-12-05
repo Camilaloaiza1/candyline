@@ -34,7 +34,8 @@ export function leerConfig({ prueba = false } = {}) {
       clave: e.BD_CLAVE || '',
       conexion: e.BD_CONEXION || 'localhost:1521/FREE',
     },
-    rutaScriptsBd: e.RUTA_SCRIPTS_BD || '',
+    // Maestros versionados en bd/ (2026-12-05); RUTA_SCRIPTS_BD solo para apuntar a otra copia.
+    rutaScriptsBd: e.RUTA_SCRIPTS_BD || join(RAIZ, 'bd'),
     rutaLog: e.RUTA_LOG || 'C:/CandyLine/logs',
     puerto: Number(e.PUERTO) || 3000,
     secretoSesion: e.SECRETO_SESION || randomBytes(32).toString('hex'),
